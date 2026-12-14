@@ -20,6 +20,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { Dialog } from "../components/dialog";
 import { Editor, type EditorState } from "../components/editor";
+import { Feedback } from "../components/feedback";
 import { Emblem, Logo } from "../components/identity";
 import {
   type Actions,
@@ -321,6 +322,7 @@ export default function Home() {
             <i />
             {data.sample ? "Sample data" : "Local data"}
           </button>
+          <Feedback />
           <button
             type="button"
             aria-label={dark ? "Use light theme" : "Use dark theme"}

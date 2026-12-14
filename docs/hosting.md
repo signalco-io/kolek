@@ -34,3 +34,9 @@ The server uses [Vercel OIDC](https://vercel.com/docs/oidc/azure) and a producti
 ## Rollback
 
 Return Vercel to a previously verified deployment without destroying the Pulumi stack. Browser data is private to the origin and will not be rolled back. Verify the home page and brand guide, a browser-local edit and the expected unauthenticated API response. Never restore cloud data as a side effect of a code rollback.
+
+## Feedback
+
+The production app and brand guide load a pinned [uier toolbar](https://github.com/signalco-io/uier/tree/main/packages/toolbar) only at `https://kolek-seven.vercel.app`. Invited reviewers can use the megaphone to send feedback, report a bug or request a change. Check the automatic screenshot and remove it before sending if it includes private data. The invitation and agent controls are excluded from automatic captures.
+
+For another deployment, set your own production origin, public project code, script URL and matching integrity value from the uier installation guide in `src/components/feedback.tsx`. Update the allowed origins in `vercel.json` and the production fixture in `tests/feedback.spec.ts`. Check the installation from the project in uier. A pinned release requires manual updates. Review the pin when updating the toolbar or changing the site address.

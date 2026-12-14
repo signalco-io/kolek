@@ -173,7 +173,7 @@ export function CloudWorkspace({
                 Sign out
               </button>
             </div>
-            <div className="agent-access">
+            <div className="agent-access" data-uier-decorative="">
               {agents === null ? (
                 <button
                   className="button"
@@ -317,7 +317,7 @@ export function CloudWorkspace({
               Each new passkey creates a separate workspace tied to this site. Keep a local backup
               before changing domains.
             </p>
-            <label>
+            <label data-uier-decorative="">
               Invitation code (if required)
               <input
                 autoComplete="one-time-code"
