@@ -1,0 +1,56 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  agentSnapshot,
+  catalog,
+  formatTool,
+  parseStack,
+  snapshotSchema,
+  suggestions,
+} from "../src/lib/catalog.ts";
+import { sample } from "../src/lib/sample.ts";
+
+test("the public examples and their AI export match the schemas", () => {
+  const data = catalog.parse(sample);
+  assert.equal(data.projects.length, 6);
+  assert.equal(data.projects.flatMap(suggestions).length, 4);
+  assert.deepEqual(snapshotSchema.parse(agentSnapshot(data)), agentSnapshot(data));
+});
+test("scoped packages survive a round trip", () => {
+  const text = "@scope/tool@2.0.0, @scope/base, PostgreSQL";
+  assert.equal(parseStack(text).map(formatTool).join(", "), text);
+});
+test("versions are matched per app and ignored keys are omitted from agent data", () => {
+  const data = structuredClone(sample);
+  const p = data.projects[0];
+  p.apps.forEach((a, i) => {
+    a.stack = parseStack(["Next.js@16.0.0", "Next.js@15.5.0", "NEXT.JS@17.0.0", "Next.js"][i]);
+  });
+  const [first, second] = suggestions(p);
+  assert.equal(suggestions(p).length, 2);
+  p.ignored.push(first.key);
+  const exported = agentSnapshot(data).projects[0];
+  assert.deepEqual(exported.suggestions, [second]);
+  assert.equal(JSON.stringify(exported).includes(first.key), false);
+  assert.equal("ignored" in exported, false);
+});
+test("reject common credentials before persistence and export", () => {
+  for (const bad of [
+    "password: dummy",
+    "https://example.test/a?token=sample",
+    "-----BEGIN PRIVATE KEY-----",
+    "postgres://user:example@localhost/db",
+    "Bearer example",
+  ]) {
+    const data = structuredClone(sample);
+    data.projects[0].entries[0].body = bad;
+    assert.equal(catalog.safeParse(data).success, false);
+    assert.equal(snapshotSchema.safeParse(agentSnapshot(data)).success, false);
+    assert.throws(() => parseStack(bad));
+  }
+});
+test("entries must belong to their project", () => {
+  const data = structuredClone(sample);
+  data.projects[0].entries[0].appId = data.projects[1].apps[0].id;
+  assert.equal(catalog.safeParse(data).success, false);
+});

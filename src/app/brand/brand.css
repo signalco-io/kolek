@@ -1,0 +1,80 @@
+.brand-page {
+  width: min(920px, 90%);
+  margin: 0 auto;
+  padding: 32px 0 80px;
+}
+.brand-page h1 {
+  font-size: clamp(38px, 6vw, 66px);
+  margin: 60px 0 14px;
+}
+.brand-page p {
+  max-width: 65ch;
+  font-size: 16px;
+  margin: 12px 0 22px;
+}
+.brand-page section {
+  margin-top: 42px;
+}
+.brand-page h2 {
+  margin-bottom: 20px;
+  font-size: 23px;
+}
+.specimens,
+.prints,
+.palette {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.specimens > div,
+.type {
+  padding: 42px 24px;
+  border-radius: var(--round);
+  background: var(--side);
+  border: 1px solid var(--line);
+  display: grid;
+  place-items: center;
+}
+.specimens > div + div {
+  background: var(--ink);
+  color: white;
+}
+.specimens .logo {
+  font-size: clamp(26px, 5vw, 58px);
+  gap: 0.22em;
+}
+.specimens img {
+  width: 1.13em;
+  height: auto;
+}
+.palette {
+  grid-template-columns: repeat(auto-fit, minmax(104px, 1fr));
+}
+.palette > div > div {
+  border-radius: var(--round);
+  height: 105px;
+  border: 1px solid #0001;
+  margin-bottom: 12px;
+}
+.type {
+  display: block;
+}
+.type span {
+  letter-spacing: -0.05em;
+  font-size: clamp(36px, 6vw, 68px);
+  font-weight: 550;
+}
+.type p {
+  margin: 8px 0 0;
+}
+.prints {
+  grid-template-columns: repeat(auto-fit, minmax(245px, 1fr));
+}
+.prints img {
+  height: auto;
+  border-radius: var(--round);
+}
+.prints span {
+  text-transform: capitalize;
+  padding: 10px 0;
+}

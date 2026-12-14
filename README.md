@@ -1,0 +1,50 @@
+<p align="center"><img width="66" src="public/brand/mark.svg" alt="" /></p>
+<h1 align="center">Kolek</h1>
+<p align="center">An open-source software inventory for people and AI agents.</p>
+<p align="center"><a href="docs/mcp.md">Use with MCP</a> · <a href="docs/hosting.md">Self-host</a> · <a href="docs/brand.md">Brand guide</a></p>
+
+![Kolek showing six example projects with their apps, technologies and suggested improvements](docs/projects.webp)
+
+Kolek keeps a project's apps, stack, infrastructure notes and decisions together. Start with the fictional examples or choose **Sample data → Start empty**.
+
+- Add one project for a product and an app for each website, service or client.
+- Record observed versions, for example `Next.js@16.5.1, React@19.3.1, Vercel`. Search **Technologies** to find every app using a package.
+- Keep design decisions, prompts, skills and infrastructure access procedures at the project or app level. Each project, app and entry records its last update.
+- Use **Suggestions** to review built-in version rules across projects. Ignoring a suggestion affects only that app and rule. Restore it from the **Ignored** view.
+- Choose **Copy context** on a project or export all projects for the [local read-only MCP server](docs/mcp.md).
+
+## Where your data lives
+
+The web app stores changes in this browser on this origin. There are no accounts or shared database. Use **Local workspace → Back up** before clearing browser data or changing hosts. **Restore file** validates a backup and asks before replacing your workspace.
+
+Keep passwords, private keys, signed URLs and tokens out of Kolek. Record the role to request and where to request it. Some common credential formats are rejected. Free text and local JSON files are unencrypted. Treat exports as private and review them before sharing.
+
+## Run locally
+
+Use Node.js 26 and pnpm 11.29.0.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm dev
+```
+
+Open [localhost:4050](http://localhost:4050). No environment variables or cloud accounts are needed.
+
+## Check a change
+
+```sh
+pnpm lint
+pnpm typecheck
+pnpm test
+pnpm build
+pnpm exec playwright install chromium --only-shell
+pnpm test:e2e
+```
+
+`pnpm start` serves the production export at [localhost:4051](http://localhost:4051). Stop it before running browser tests.
+
+## Scope
+
+This first release uses manual data entry and three example suggestion rules. Shared storage, authenticated remote MCP, automatic dependency discovery and live CVE feeds are future work. See the [architecture notes](docs/hosting.md) for the intended boundaries.
+
+Released under [AGPL-3.0-only](LICENSE).

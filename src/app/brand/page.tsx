@@ -1,0 +1,100 @@
+import { ArrowLeft, Download } from "lucide-react";
+import type { Metadata } from "next";
+import { Logo, Scenery } from "../../components/identity";
+import { covers } from "../../lib/catalog";
+import "./brand.css";
+
+export const metadata: Metadata = { title: "Brand guide" };
+const palette = [
+  ["Ember", "#ED542B"],
+  ["Ink", "#1D1D1B"],
+  ["Stone", "#6E6E69"],
+  ["Mist", "#F5F5F4"],
+  ["Paper", "#FFFFFF"],
+];
+
+export default function Brand() {
+  return (
+    <main className="brand-page">
+      <div className="spread">
+        <Logo />
+        <a className="button" href="/">
+          <ArrowLeft />
+          Projects
+        </a>
+      </div>
+      <h1>Brand guide</h1>
+      <p>
+        Kolek keeps software projects and their history together. Use plain language, name the
+        affected app and give people a clear next step.
+      </p>
+      <section>
+        <h2>Mark and wordmark</h2>
+        <div className="specimens">
+          <div>
+            <Logo />
+          </div>
+          <div>
+            <Logo />
+          </div>
+        </div>
+        <p>
+          Keep one vertical stroke of space around the K. Use the mark alone for small icons and
+          keep the wordmark in sentence case.
+        </p>
+        <div className="inline">
+          <a className="button" download href="/brand/mark.svg">
+            <Download />
+            SVG mark
+          </a>
+          <a className="button" download href="/brand/mark.png">
+            <Download />
+            PNG mark
+          </a>
+        </div>
+      </section>
+      <section>
+        <h2>Color</h2>
+        <div className="palette">
+          {palette.map(([title, color]) => (
+            <div key={title}>
+              <div style={{ background: color }} />
+              <strong>{title}</strong>
+              <small>{color}</small>
+            </div>
+          ))}
+        </div>
+        <p>
+          Use Ember for the mark and small accents. Keep text and controls high contrast. Always
+          pair status colors with a label.
+        </p>
+      </section>
+      <section>
+        <h2>Typography</h2>
+        <div className="type">
+          <span>Geist Sans</span>
+          <p>Aa Bb Cc Dd Ee Ff Gg Hh Ii Jj Kk Ll Mm Nn Oo Pp Qq Rr Ss Tt Uu Vv Ww Xx Yy Zz</p>
+          <p>0123456789 · v16.5.1</p>
+        </div>
+      </section>
+      <section>
+        <h2>Project covers</h2>
+        <p>
+          Use a landscape to distinguish each collection at a glance. Its color and scene stay
+          independent of project health.
+        </p>
+        <div className="prints">
+          {covers.map((id) => (
+            <a href={`/covers/${id}.webp`} download key={id}>
+              <Scenery cover={id} />
+              <span className="spread">
+                {id}
+                <Download />
+              </span>
+            </a>
+          ))}
+        </div>
+      </section>
+    </main>
+  );
+}

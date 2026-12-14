@@ -1,0 +1,233 @@
+import { Check, Trash2 } from "lucide-react";
+import { useState } from "react";
+import {
+  type App,
+  type Category,
+  categories,
+  covers,
+  type Entry,
+  formatTool,
+  type Project,
+  parseStack,
+} from "../lib/catalog";
+import { Dialog } from "./dialog";
+import { Scenery } from "./identity";
+
+export type EditorState =
+  | { kind: "project"; project?: Project }
+  | { kind: "app"; project: Project; item?: App }
+  | { kind: "entry"; project: Project; item?: Entry };
+export function Editor({
+  state,
+  close,
+  save,
+}: {
+  state: EditorState;
+  close: () => void;
+  save: (value: Project | null) => void;
+}) {
+  const p = state.project;
+  const item = state.kind === "project" ? state.project : state.item;
+  const label = { project: "project", app: "app", entry: "entry" }[state.kind];
+  const [cover, setCover] = useState(p?.cover ?? "forest");
+  const [confirm, setConfirm] = useState(false);
+  const app = state.kind === "app" ? state.item : undefined;
+  const note = state.kind === "entry" ? state.item : undefined;
+  const [error, setError] = useState("");
+  const linked = app && p?.entries.some((e) => e.appId === app.id);
+
+  function submit(form: FormData) {
+    const field = (key: string) => String(form.get(key) ?? "").trim();
+    const now = new Date().toISOString();
+    const name = field("name");
+    const base = { id: item?.id ?? crypto.randomUUID(), updatedAt: now };
+    try {
+      if (confirm) {
+        if (state.kind === "project") {
+          save(null);
+          return;
+        }
+        if (!p) return;
+        save({
+          ...p,
+          updatedAt: now,
+          apps: p.apps.filter((a) => a.id !== item?.id),
+          entries: p.entries
+            .filter((e) => e.id !== item?.id)
+            .map((e) => (e.appId === item?.id ? { ...e, appId: null, updatedAt: now } : e)),
+          ignored: p.ignored.filter((k) => !k.startsWith(`${item?.id}/`)),
+        });
+      } else if (state.kind === "project") {
+        save({
+          ...base,
+          name,
+          description: field("description"),
+          cover,
+          apps: p?.apps ?? [],
+          entries: p?.entries ?? [],
+          pinned: p?.pinned ?? false,
+          ignored: p?.ignored ?? [],
+        });
+      } else if (state.kind === "app" && p) {
+        const next = { ...base, name, stack: parseStack(field("stack")) };
+        save({
+          ...p,
+          updatedAt: now,
+          apps: app ? p.apps.map((a) => (a.id === app.id ? next : a)) : [next, ...p.apps],
+        });
+      } else if (state.kind === "entry" && p) {
+        const next = {
+          ...base,
+          title: name,
+          category: field("category") as Category,
+          appId: field("appId") || null,
+          body: field("body"),
+        };
+        save({
+          ...p,
+          updatedAt: now,
+          entries: note
+            ? p.entries.map((e) => (e.id === note.id ? next : e))
+            : [next, ...p.entries],
+        });
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save your changes.");
+    }
+  }
+  return (
+    <Dialog title={confirm ? `Delete ${label}?` : (item ? "Edit " : "New ") + label} close={close}>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          submit(new FormData(event.currentTarget));
+        }}
+      >
+        {confirm ? (
+          <p>
+            Delete <strong>{note?.title ?? app?.name ?? p?.name}</strong>
+            {state.kind === "project" ? " and its apps and knowledge" : ""} from this browser?{" "}
+            {linked ? "Linked notes will move to the project. " : ""}This cannot be undone.
+          </p>
+        ) : (
+          <>
+            <label>
+              {state.kind === "entry" ? "Title" : "Name"}
+              <input
+                name="name"
+                required
+                maxLength={72}
+                defaultValue={state.kind === "project" ? p?.name : (app?.name ?? note?.title)}
+                placeholder={
+                  state.kind === "project"
+                    ? "Project name"
+                    : state.kind === "app"
+                      ? "Website, dashboard, API…"
+                      : "Entry title"
+                }
+              />
+            </label>
+            {state.kind === "project" && (
+              <>
+                <label>
+                  Description
+                  <input
+                    name="description"
+                    placeholder="What does this project do?"
+                    maxLength={150}
+                    defaultValue={p?.description}
+                  />
+                </label>
+                <fieldset>
+                  <legend>Cover</legend>
+                  <div className="covers">
+                    {covers.map((id) => (
+                      <button
+                        type="button"
+                        aria-label={id}
+                        aria-pressed={cover === id}
+                        key={id}
+                        onClick={() => setCover(id)}
+                      >
+                        <Scenery cover={id} />
+                        {id === cover && <Check />}
+                      </button>
+                    ))}
+                  </div>
+                </fieldset>
+              </>
+            )}
+            {state.kind === "app" && (
+              <label>
+                Technologies and versions
+                <input
+                  name="stack"
+                  defaultValue={app?.stack.map(formatTool).join(", ")}
+                  placeholder="Next.js@16.5.1, React@19.3.1, Vercel"
+                />
+                <small>
+                  Separate technologies with commas. Include @version to match suggestions.
+                </small>
+              </label>
+            )}
+            {state.kind === "entry" && (
+              <>
+                <div className="form-grid">
+                  <label>
+                    Type
+                    <select name="category" defaultValue={note?.category ?? "Note"}>
+                      {categories.map((c) => (
+                        <option key={c}>{c}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Scope
+                    <select name="appId" defaultValue={note?.appId ?? ""}>
+                      <option value="">Entire project</option>
+                      {p?.apps.map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {a.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+                <label>
+                  Details
+                  <textarea
+                    name="body"
+                    maxLength={4000}
+                    required
+                    rows={6}
+                    defaultValue={note?.body}
+                  />
+                </label>
+              </>
+            )}
+            <small>Saved in this browser. Never enter passwords, tokens or other secrets.</small>
+          </>
+        )}
+        {error && <p role="alert">{error}</p>}
+        <div className="actions">
+          {item && !confirm && (
+            <button
+              type="button"
+              className="icon danger"
+              aria-label={`Delete ${label}`}
+              onClick={() => setConfirm(true)}
+            >
+              <Trash2 />
+            </button>
+          )}
+          <button type="button" className="button" onClick={close}>
+            Cancel
+          </button>
+          <button type="submit" className={confirm ? "button destructive" : "button primary"}>
+            {confirm ? "Delete" : item ? "Save changes" : `Create ${label}`}
+          </button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}

@@ -1,0 +1,17 @@
+node_modules/
+.next/
+out/
+.vercel/
+.pnpm-store/
+.env*
+*.tsbuildinfo
+next-env.d.ts
+playwright-report/
+test-results/
+coverage/
+*.log
+.DS_Store
+*.pem
+*.key
+*.local.*
+kolek-*.json

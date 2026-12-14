@@ -1,0 +1,10 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", "schedule:weekly"],
+  "rangeStrategy": "pin",
+  "minimumReleaseAge": "1 day",
+  "prConcurrentLimit": 3,
+  "packageRules": [
+    { "matchPackageNames": ["react", "react-dom", "next", "@types/react", "@types/react-dom"], "groupName": "React and Next.js" }
+  ]
+}
