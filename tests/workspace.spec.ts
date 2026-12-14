@@ -1,9 +1,40 @@
 import { expect, type Page, test } from "@playwright/test";
+import { suggestions } from "../src/lib/catalog.ts";
+import { sample } from "../src/lib/sample.ts";
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
-test.beforeEach(async ({ page }) => {
+test.beforeEach(async ({ page }, info) => {
+  const data = structuredClone(sample);
+  if (info.title.startsWith("create a hierarchy")) data.projects = [];
+  if (info.title.startsWith("review")) {
+    const p = data.projects[0];
+    p.completed = [
+      {
+        key: suggestions(p)[0].key,
+        summary: "Updated page caching",
+        verification: "Navigation checks passed",
+        completedAt: new Date().toISOString(),
+      },
+    ];
+  }
+  let version = 1;
+  await page.context().route("**/api/cloud/", async (route) => {
+    const cmd = route.request().postDataJSON();
+    if (cmd.op === "read")
+      return route.fulfill({
+        json: { sessionId: "test", expires: Date.now() + 3600000, version: String(version), data },
+      });
+    expect(cmd.op).toBe("write");
+    expect(route.request().headers()["x-kolek-session"]).toBe("test");
+    if (cmd.version !== String(version))
+      return route.fulfill({ status: 409, json: { error: "conflict" } });
+    data.projects = cmd.data.projects;
+    await route.fulfill({
+      json: { version: String(++version), updatedAt: new Date().toISOString() },
+    });
+  });
   await page.goto("/");
-  await expect(page.getByRole("article")).toHaveCount(6);
+  await expect(button(page, "New project")).toBeVisible();
 });
 test("search, filter, switch views, theme and open the guide", async ({ page, isMobile }) => {
   const overflow = async () =>
@@ -22,16 +53,17 @@ test("search, filter, switch views, theme and open the guide", async ({ page, is
   await page.getByLabel("Search projects").press("Enter");
   await expect(page.getByRole("heading", { name: "Watt" })).toBeVisible();
   await overflow();
-  await button(page, "Projects").filter({ visible: true }).last().click();
+  await page
+    .getByRole("link", { name: "Projects", exact: true })
+    .filter({ visible: true })
+    .last()
+    .click();
   if (isMobile) await button(page, "Open navigation").click();
   await page.getByText("Brand guide").click();
   await expect(page.getByRole("heading", { name: "Brand guide" })).toBeVisible();
   await overflow();
 });
 test("create a hierarchy, protect notes, ignore a suggestion and reload", async ({ page }) => {
-  await button(page, "Sample data").click();
-  await button(page, "Start empty").click();
-  await button(page, "Replace workspace").click();
   await button(page, "New project").click();
   await page.getByLabel("Name", { exact: true }).fill("Fir");
   await button(page, "Create project").click();
@@ -48,13 +80,15 @@ test("create a hierarchy, protect notes, ignore a suggestion and reload", async 
   await page.getByLabel("Details").fill("Request viewer access");
   await button(page, "Create entry").click();
   await button(page, "Ignore").click();
+  await expect(page.getByText("No open suggestions.")).toBeVisible();
   await page.reload();
-  await page.locator("main").getByRole("button", { name: "Fir", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Fir" })).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem("kolek.workspace.v1"))).toBeNull();
   await expect(page.getByText("Request viewer access")).toBeVisible();
   await expect(page.getByText("No open suggestions.")).toBeVisible();
   await button(page, "Ignored").click();
   await expect(button(page, "Restore")).toBeVisible();
-  await button(page, "Local data").click();
+  await button(page, "Account").click();
   const download = page.waitForEvent("download");
   await button(page, "Export context").click();
   const file = await download;
@@ -65,19 +99,24 @@ test("create a hierarchy, protect notes, ignore a suggestion and reload", async 
   expect(body).not.toContain("dummy");
   await button(page, "Close dialog").click();
   await button(page, "Restore").click();
+  await expect(button(page, "Restore")).toHaveCount(0);
   await button(page, "Open").click();
   await expect(button(page, "Ignore")).toBeVisible();
 });
 
 test("backup and restore require explicit replacement and validate files", async ({ page }) => {
-  await button(page, "Sample data").click();
+  await button(page, "Account").click();
   const saved = page.waitForEvent("download");
   await button(page, "Back up").click();
   const backup = await saved;
-  await button(page, "Start empty").click();
+  await page.getByLabel("Backup file").setInputFiles({
+    name: "empty.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify({ version: 1, sample: false, projects: [] })),
+  });
   await button(page, "Replace workspace").click();
   await expect(page.getByRole("article")).toHaveCount(0);
-  await button(page, "Local data").click();
+  await button(page, "Account").click();
   const picker = page.getByLabel("Backup file");
   await picker.setInputFiles({
     name: "broken.json",
@@ -89,4 +128,56 @@ test("backup and restore require explicit replacement and validate files", async
   await expect(page.getByRole("article")).toHaveCount(0);
   await button(page, "Replace workspace").click();
   await expect(page.getByRole("article")).toHaveCount(6);
+});
+
+test("review agent evidence and reopen a completed suggestion", async ({ page, isMobile }) => {
+  if (isMobile) await button(page, "Open navigation").click();
+  await page.getByRole("link", { name: /^Suggestions/ }).click();
+  await button(page, "Completed").click();
+  await expect(page.getByText("Updated page caching")).toBeVisible();
+  await expect(page.getByText(/Navigation checks passed/)).toBeVisible();
+  await button(page, "Reopen").click();
+  await expect(page.getByText("No completed suggestions.")).toBeVisible();
+  await page.reload();
+  await button(page, "Open").click();
+  await expect(button(page, "Ignore")).toHaveCount(4);
+});
+test("deep links, history, icons and app details", async ({ page }) => {
+  const link = page.getByRole("main").getByRole("link", { name: "Canopy" });
+  await expect(link).toHaveAttribute("href", "/?project=forest");
+  await expect(page.locator('.card [data-stack="nextdotjs"]').first()).toBeVisible();
+  await button(page, "Pinned").click();
+  await link.click();
+  await expect(page).toHaveURL(/project=forest$/);
+  await page.getByRole("link", { name: /^Garden Next/ }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.goBack();
+  await expect(button(page, "Pinned")).toHaveAttribute("aria-pressed", "true");
+  await page.goForward();
+  await expect(page.getByRole("heading", { name: "Canopy" })).toBeVisible();
+  await page.getByRole("link", { name: /Preview access/ }).click();
+  await button(page, "Close dialog").click();
+  await expect(page).toHaveURL(/project=forest$/);
+});
+test("conflicting changes keep the draft visible without overwriting newer edits", async ({
+  page,
+}) => {
+  await button(page, "Edit Canopy").click();
+  await page.getByLabel("Name", { exact: true }).fill("My unsaved draft");
+  const other = await page.context().newPage();
+  await other.goto("/");
+  await button(other, "Edit Canopy").click();
+  await other.getByLabel("Name", { exact: true }).fill("Newer name");
+  await button(other, "Save changes").click();
+  await expect(button(other, "Edit Newer name")).toBeVisible();
+  await other.close();
+  await button(page, "Save changes").click();
+  await expect(page.getByRole("dialog").getByRole("alert")).toContainText("workspace changed");
+  await expect(page.getByLabel("Name", { exact: true })).toHaveValue("My unsaved draft");
+  await page.reload();
+  await expect(button(page, "Edit Newer name")).toBeVisible();
 });

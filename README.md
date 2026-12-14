@@ -5,21 +5,21 @@
 
 ![Kolek showing six example projects with their apps, technologies and suggested improvements](docs/projects.webp)
 
-Kolek keeps a project's apps, stack, infrastructure notes and decisions together. Start with the fictional examples or choose **Sample data → Start empty**.
+Kolek keeps a project's apps, stack, infrastructure notes and decisions together. Choose **Create account** to register a passkey on a configured host, or **Sign in with passkey** to reopen your workspace. The Signalco installation uses invitations.
 
 - Add one project for a product and an app for each website, service or client.
 - Record observed versions, for example `Next.js@16.5.1, React@19.3.1, Vercel`. Search **Technologies** to find every app using a package.
 - Keep design decisions, prompts, skills and infrastructure access procedures at the project or app level. Each project, app and entry records its last update.
-- Use **Suggestions** to review built-in version rules across projects. Ignoring a suggestion affects only that app and rule. Restore it from the **Ignored** view.
-- Connect an agent to [live MCP](docs/mcp.md) with read-only or edit access. You can also copy project context or export a local snapshot.
+- Use **Suggestions** to review built-in version rules across projects. Ignoring a suggestion affects only that app and rule. Restore it from **Ignored**. Review agent results and verification in **Completed**, where you can reopen an item.
+- Connect an agent to [live MCP](docs/mcp.md) with read-only or edit access. Use the [Kolek skills](docs/mcp.md#agent-skills) to inventory an app, set project artwork and complete suggestions. You can also copy project context or export a snapshot.
 
 ## Where your data lives
 
-Kolek saves edits in this browser by default. Use **Local workspace → Back up** before clearing browser data or changing hosts. **Restore file** validates a backup and asks before replacing your workspace.
+Kolek opens your [private cloud workspace](docs/hosting.md) after sign-in. Edits save directly to Azure Cosmos DB. Open **Account** to back up the latest save to Azure Blob Storage, download a private file, restore a backup, manage MCP access or sign out. Restoring replaces the workspace after confirmation.
 
-Hosts can enable a [private cloud workspace](docs/hosting.md) with Pulumi, serverless Azure Cosmos DB and Blob Storage. Open **Local workspace → Cloud workspace** on a configured host. Use a passkey, explicitly save a cloud copy, then back up that save if desired. Changes stay local until you save. A passkey belongs to the current hostname.
+Kolek no longer reads or writes a browser catalog. Any old browser-only data stays untouched and is never imported automatically. A preloaded invitation opens the existing cloud inventory immediately. A passkey belongs to the current hostname.
 
-Keep passwords, private keys, signed URLs and tokens out of Kolek. Record the role to request and where to request it. Some common credential formats are rejected. Free text and local JSON files are unencrypted. Treat exports as private and review them before sharing.
+Keep passwords, private keys, signed URLs and tokens out of Kolek. Record the role to request and where to request it. Some common credential formats are rejected. Downloaded JSON files are unencrypted. Treat exports as private and review them before sharing.
 
 ## Run locally
 
@@ -30,7 +30,7 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-Open [localhost:4050](http://localhost:4050). No environment variables or cloud accounts are needed.
+Open [localhost:4050](http://localhost:4050). Choose **Explore read-only examples** on an unconfigured static host. The fictional preview requires no cloud credentials and persists nothing.
 
 ## Check a change
 
@@ -46,10 +46,10 @@ pnpm exec playwright install chromium --only-shell
 pnpm test:e2e
 ```
 
-`pnpm start` serves the production export at [localhost:4051](http://localhost:4051). Stop it before running browser tests. Setting the public flag in the test build exercises the optional interface with a virtual authenticator and an in-memory test store. It provides no access to Azure.
+`pnpm start` serves the production export at [localhost:4051](http://localhost:4051). Stop it before running browser tests. The public flag disables the example preview. The browser suite tests the sign-in flow using a virtual authenticator and an in-memory store. It provides no access to Azure.
 
 ## Scope
 
-This first release uses manual data entry and three example suggestion rules. Team sharing, automatic dependency discovery and live CVE feeds are future work. See the [architecture notes](docs/hosting.md) for the intended boundaries.
+Inventory discovery runs on demand through an agent. The three built-in improvement rules match recorded versions. Team sharing, scheduled scanning and live CVE feeds are future work. See the [architecture notes](docs/hosting.md) for the intended boundaries.
 
 Released under [AGPL-3.0-only](LICENSE).

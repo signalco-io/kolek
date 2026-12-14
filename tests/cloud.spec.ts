@@ -5,7 +5,7 @@ import { digest, random } from "../server/store.ts";
 import { sample } from "../src/lib/sample.ts";
 import { memory } from "./memory.ts";
 
-test("register a virtual passkey, explicitly save, back up, sign out, sign in and recover", async ({
+test("register a virtual passkey, save automatically, back up, sign out, sign in and recover", async ({
   page,
 }) => {
   test.skip(
@@ -28,7 +28,7 @@ test("register a virtual passkey, explicitly save, back up, sign out, sign in an
   const invite = random();
   const seed = `klk_seed_${random()}`;
   const preload = test.info().project.name === "desktop";
-  const enrollment = `${Date.now() + 60000}.${digest(invite)}${preload ? "." + digest(seed) : ""}`;
+  const enrollment = `${Date.now() + 60000}.${digest(invite)}${preload ? `.${digest(seed)}` : ""}`;
   if (preload) {
     const { owner } = await authenticate(store, seed, enrollment);
     await store.create({
@@ -65,10 +65,12 @@ test("register a virtual passkey, explicitly save, back up, sign out, sign in an
   });
   await page.goto(origin);
   const button = (name: string) => page.getByRole("button", { name, exact: true });
-  await button("Sample data").click();
-  await page.getByText("Cloud workspace", { exact: true }).click();
+  await expect(page.getByRole("article")).toHaveCount(0);
+  await page.getByRole("link", { name: "Create account" }).click();
   await page.getByLabel("Invitation code").fill(invite);
   await button("Create passkey").click();
+  await expect(page.getByRole("article")).toHaveCount(preload ? 6 : 0);
+  await button("Account").click();
   await button("Manage MCP access").click();
   await page.getByLabel("Agent name").fill("Test agent");
   await button("Create read-only token").click();
@@ -79,30 +81,32 @@ test("register a virtual passkey, explicitly save, back up, sign out, sign in an
   await button("Revoke Test agent").click();
   await expect(button("Revoke Test agent")).toHaveCount(0);
   await expect(authenticate(store, token)).rejects.toThrow();
-  if (preload) {
-    await expect(authenticate(store, seed, enrollment)).rejects.toThrow();
-    await expect(button("Save to cloud")).toHaveCount(0);
-    await button("Sign out").click();
-    await button("Sign in").click();
-    await button("Load cloud copy").click();
-    await button("Replace workspace").click();
-    await expect(button("Local data")).toBeVisible();
-    return;
+  if (preload) await expect(authenticate(store, seed, enrollment)).rejects.toThrow();
+  if (!preload) {
+    expect([...docs.values()].some((d) => d.id === "catalog")).toBe(false);
+    await button("Close dialog").click();
+    await button("New project").click();
+    await page.getByLabel("Name", { exact: true }).fill("Private project");
+    await button("Create project").click();
+    await expect(page.getByRole("heading", { name: "Private project" })).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "Private project" })).toBeVisible();
+    await button("Account").click();
   }
-  await expect(button("Save to cloud")).toBeVisible();
-  expect([...docs.values()].some((d) => d.id === "catalog")).toBe(false);
-  await button("Save to cloud").click();
-  await button("Confirm save").click();
-  await button("Back up cloud copy").click();
+  await button("Back up to cloud").click();
   await button("Confirm backup").click();
   await expect(page.getByText("The saved cloud copy is backed up.")).toBeVisible();
   expect(blobs.size).toBe(1);
   await button("Sign out").click();
+  await page.getByRole("link", { name: "Create account" }).click();
+  await expect(page.getByRole("article")).toHaveCount(0);
   await page.getByLabel("Invitation code").fill(invite);
   await button("Create passkey").click();
   await expect(page.getByText(/valid, unused invitation/)).toBeVisible();
-  await button("Sign in").click();
-  await expect(button("Load cloud copy")).toBeVisible();
+  await page.getByRole("link", { name: "Sign in", exact: true }).click();
+  await button("Sign in with passkey").click();
+  await expect(page.getByRole("article")).toHaveCount(preload ? 6 : 1);
+  await button("Account").click();
   await button("Load backup").click();
   await expect(button("Replace workspace")).toBeVisible();
 });

@@ -6,18 +6,18 @@ Run Node.js 26 with pnpm 11.29.0, install the locked dependencies and run `pnpm 
 
 The Signalco Vercel project uses the repository root, the Other preset and [vercel.json](../vercel.json). Git integration builds main for production. The static export and [Vercel Node functions](https://vercel.com/docs/functions/runtimes/node-js) in `api/cloud.ts` and `api/mcp.ts` deploy together. They run in Dublin only on requests. GitHub Actions runs tests independently. Builds and traffic can incur charges.
 
-## Optional cloud workspace
+## Account storage
 
-The [Pulumi project](../infra/README.md) creates the Azure data services in West Europe. Sign-in is available only in the configured production deployment. Keep preview and development disconnected. No custom domain or DNS is provisioned.
+Build with `NEXT_PUBLIC_KOLEK_CLOUD=enabled` to remove the standalone read-only preview. The [Pulumi project](../infra/README.md) creates the Azure data services in West Europe. Sign-in is available only in the configured production deployment. Keep preview and development disconnected. No custom domain or DNS is provisioned.
 
 | Component | Responsibility |
 | --- | --- |
-| Browser | Local edits and private backups. Nothing uploads automatically. |
+| Browser | Renders signed-in data in memory and saves changes to the server. No local catalog. |
 | Vercel function | Same-origin JSON requests, passkey verification, session checks, validation and storage calls. |
 | Cosmos DB for NoSQL | One current catalog per workspace with conditional writes. Public passkey material, short-lived challenges and session records have separate document IDs. |
-| Blob Storage | One explicitly saved backup per workspace, held privately in Standard LRS storage. Restoring asks before replacing local data. |
+| Blob Storage | One explicitly saved backup per workspace, held privately in Standard LRS storage. Restoring asks before replacing the signed-in workspace. |
 | [Live MCP](mcp.md) | Streamable HTTP on the production origin. A passkey session can issue and revoke per-agent credentials. Only hashes, names, scopes and expiration dates are stored in the workspace’s separate agent record. |
-| Local MCP process | Reads a selected AI snapshot from disk. Cloud sessions, passkey records and ignored suggestions never enter that snapshot. |
+| Local MCP process | Reads a selected AI snapshot from disk. Cloud sessions, passkey records and ignored or completed suggestions never enter that snapshot. |
 
 The server uses [Vercel OIDC](https://vercel.com/docs/oidc/azure) and a production-only Azure managed identity. Data access is scoped to the workspace and backup containers. Cosmos account keys, Blob shared keys and public Blob reads are disabled. The browser never receives an Azure token or signed Blob link.
 
@@ -26,14 +26,15 @@ The server uses [Vercel OIDC](https://vercel.com/docs/oidc/azure) and a producti
 ## Access and limits
 
 - Each new discoverable passkey creates an independent personal workspace. The server verifies origin, relying party and user verification. Challenges expire in three minutes and are consumed once. An eight-hour HTTP-only secure session cookie is separate from project data. Sign out after use.
-- Save explicitly to replace the current cloud copy. Load or restore explicitly to replace the browser copy. Another tab or device can cause a version conflict. Back up browser edits, refresh the cloud state, review and retry. There is no automatic conflict merge.
-- Keep cloud requests under 1 MiB. The user-managed Blob backup preserves pins and ignored decisions. Azure soft delete and continuous restore use seven-day retention. Treat backup files as private. Never store secrets.
+- The browser reads the catalog after sign-in and on reload. Returning focus to the window also refreshes it when no editor is open. Each change includes the last workspace version. If another tab, device or agent has written since that read, copy any unsaved text, reload and reconcile the change. There is no automatic conflict merge.
+- Links use query parameters on the static root. Project, app and entry IDs are visible in browser history. The server requires the matching account for access. Never put secrets in links.
+- Keep cloud requests under 1 MiB. The user-managed Blob backup preserves pins, artwork and suggestion decisions. Azure soft delete and continuous restore use seven-day retention. Treat backup files as private. Never store secrets.
 - Passkeys are tied to the host. A domain change or lost passkey may require a new workspace. Keep a local backup. No email recovery, account linking or public directory exists.
 - Registration is closed by default. Operators can [issue a single-use invitation](../infra/README.md#create-a-private-workspace) without opening public enrollment. Review enrollment, request limits, recovery and data deletion policy before opening registration to a wider audience.
 
 ## Rollback
 
-Return Vercel to a previously verified deployment without destroying the Pulumi stack. Browser data is private to the origin and will not be rolled back. Verify the home page and brand guide, a browser-local edit and the expected unauthenticated API response. Never restore cloud data as a side effect of a code rollback.
+Return Vercel to a previously verified deployment without destroying the Pulumi stack. Choose a version that preserves any new catalog fields. Verify the home page and brand guide, a disposable workspace edit and the expected unauthenticated API response. Never restore cloud data as a side effect of a code rollback.
 
 ## Feedback
 

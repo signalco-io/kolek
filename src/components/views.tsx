@@ -17,12 +17,20 @@ import {
   Undo2,
 } from "lucide-react";
 import { useState } from "react";
-import { context, formatTool, type Project, suggestions, technologies } from "../lib/catalog";
+import {
+  context,
+  formatTool,
+  isOpen,
+  type Project,
+  suggestions,
+  technologies,
+} from "../lib/catalog";
 import type { EditorState } from "./editor";
 import { Emblem, Scenery } from "./identity";
+import { projectUrl, Route, useQuery } from "./navigation";
+import { Technology } from "./technology";
 
 export type Actions = {
-  open: (project: Project) => void;
   edit: (editor: EditorState) => void;
   update: (project: Project) => void;
 };
@@ -62,22 +70,34 @@ function Tags({ tags, max = 3 }: { tags: string[]; max?: number }) {
   return (
     <span className="tags">
       {tags.slice(0, max).map((tag, i) => (
-        <span key={tag + String(i)}>{tag}</span>
+        <span key={tag + String(i)} title={tag}>
+          <Technology name={tag} />
+          {tag}
+        </span>
       ))}
-      {tags.length > max && <span title={tags.slice(max).join(", ")}>+{tags.length - max}</span>}
+      {max === 3 && tags.length > 2 && (
+        <span className="narrow-total" title={tags.slice(2).join(", ")}>
+          +{tags.length - 2}
+        </span>
+      )}
+      {tags.length > max && (
+        <span className="tag-total" title={tags.slice(max).join(", ")}>
+          +{tags.length - max}
+        </span>
+      )}
     </span>
   );
 }
 function Card({ p, actions }: { p: Project; actions: Actions }) {
-  const count = suggestions(p).filter((s) => !s.ignored).length;
+  const count = suggestions(p).filter(isOpen).length;
   return (
     <article className="card">
       <div className="cover">
-        <Scenery cover={p.cover} priority />
+        <Scenery cover={p.cover} screenshot={p.screenshot} priority />
       </div>
       <div className="card-body">
         <div className="spread card-tools">
-          <Emblem cover={p.cover} />
+          <Emblem cover={p.cover} favicon={p.favicon} />
           <button
             type="button"
             aria-label={`Edit ${p.name}`}
@@ -89,9 +109,9 @@ function Card({ p, actions }: { p: Project; actions: Actions }) {
           </button>
         </div>
         <h2>
-          <button className="open-card" type="button" onClick={() => actions.open(p)}>
+          <Route className="open-card" href={projectUrl(p)}>
             {p.name}
-          </button>
+          </Route>
         </h2>
         <p title={p.description}>{p.description || "No description yet"}</p>
         <Tags tags={technologies(p)} />
@@ -114,14 +134,14 @@ function Card({ p, actions }: { p: Project; actions: Actions }) {
   );
 }
 export function Projects({ projects, actions }: { projects: Project[]; actions: Actions }) {
-  const [filter, setFilter] = useState("All projects");
-  const [sort, setSort] = useState("Last updated");
-  const [list, setList] = useState(false);
+  const [filter, setFilter] = useQuery("filter", ["All projects", "Pinned", "Needs attention"]);
+  const [sort, setSort] = useQuery("sort", ["Last updated", "Name", "Apps"]);
+  const [view, setView] = useQuery("view", ["grid", "list"]);
+  const list = view === "list";
   const shown = projects
     .filter(
       (p) =>
-        filter === "All projects" ||
-        (filter === "Pinned" ? p.pinned : suggestions(p).some((s) => !s.ignored)),
+        filter === "All projects" || (filter === "Pinned" ? p.pinned : suggestions(p).some(isOpen)),
     )
     .sort((a, b) =>
       sort === "Name"
@@ -166,7 +186,7 @@ export function Projects({ projects, actions }: { projects: Project[]; actions: 
               type="button"
               aria-label="Grid view"
               aria-pressed={!list}
-              onClick={() => setList(false)}
+              onClick={() => setView("grid")}
             >
               <LayoutGrid />
             </button>
@@ -174,7 +194,7 @@ export function Projects({ projects, actions }: { projects: Project[]; actions: 
               type="button"
               aria-label="List view"
               aria-pressed={list}
-              onClick={() => setList(true)}
+              onClick={() => setView("list")}
             >
               <List />
             </button>
@@ -198,15 +218,7 @@ export function Projects({ projects, actions }: { projects: Project[]; actions: 
   );
 }
 
-export function Knowledge({
-  projects,
-  actions,
-  detail = false,
-}: {
-  projects: Project[];
-  actions: Actions;
-  detail?: boolean;
-}) {
+export function Knowledge({ projects, detail = false }: { projects: Project[]; detail?: boolean }) {
   const [term, setTerm] = useState("");
   const entries = projects
     .flatMap((p) => p.entries.map((e) => ({ p, e })))
@@ -233,11 +245,11 @@ export function Knowledge({
       {entries.length ? (
         <div className="rows">
           {entries.map(({ p, e }) => (
-            <button
-              type="button"
+            <Route
               className="row"
               key={e.id}
-              onClick={() => actions.edit({ kind: "entry", project: p, item: e })}
+              scroll={false}
+              href={`${projectUrl(p)}&entry=${e.id}`}
             >
               <FileText />
               <span className="grow">
@@ -250,7 +262,7 @@ export function Knowledge({
               </span>
               {stamp(e.updatedAt)}
               <ChevronRight />
-            </button>
+            </Route>
           ))}
         </div>
       ) : (
@@ -269,32 +281,46 @@ export function Suggestions({
   actions: Actions;
   detail?: boolean;
 }) {
-  const [ignored, setIgnored] = useState(false);
+  const tabs = ["Open", "Completed", "Ignored"];
+  const [status, setStatus] = useQuery("status", tabs);
+  const ignored = status === "Ignored";
   const list = projects
     .flatMap((p) => suggestions(p).map((s) => ({ p, s })))
-    .filter(({ s }) => s.ignored === ignored);
+    .filter(({ s }) => (status === "Completed" ? !!s.completed : ignored ? s.ignored : isOpen(s)));
   return (
     <>
       {!detail && <Head title="Suggestions" />}
       <div className="tabs">
-        <button type="button" aria-pressed={!ignored} onClick={() => setIgnored(false)}>
-          Open
-        </button>
-        <button type="button" aria-pressed={ignored} onClick={() => setIgnored(true)}>
-          Ignored
-        </button>
+        {tabs.map((tab) => (
+          <button
+            type="button"
+            key={tab}
+            aria-pressed={status === tab}
+            onClick={() => setStatus(tab)}
+          >
+            {tab}
+          </button>
+        ))}
       </div>
       {list.length ? (
         <div className="rows">
           {list.map(({ p, s }) => (
             <div key={s.key} className="row suggestion">
-              <Sparkles />
+              {s.completed ? <Check /> : <Sparkles />}
               <div className="grow">
                 <small>
-                  {p.name} / {s.app} · {s.technology} {s.range}
+                  <Route href={projectUrl(p)}>{p.name}</Route> / {s.app} · {s.technology} {s.range}
                 </small>
                 <strong>{s.title}</strong>
-                <p>{s.body}</p>
+                {s.completed ? (
+                  <>
+                    <p>{s.completed.summary}</p>
+                    <span className="body-copy">Verified · {s.completed.verification}</span>
+                    <small>Completed by agent · {stamp(s.completed.completedAt)}</small>
+                  </>
+                ) : (
+                  <p>{s.body}</p>
+                )}
               </div>
               <button
                 type="button"
@@ -302,28 +328,34 @@ export function Suggestions({
                 onClick={() =>
                   actions.update({
                     ...p,
-                    ignored: ignored ? p.ignored.filter((k) => k !== s.key) : [...p.ignored, s.key],
+                    ...(s.completed
+                      ? { completed: p.completed?.filter((c) => c.key !== s.key) }
+                      : {
+                          ignored: ignored
+                            ? p.ignored.filter((k) => k !== s.key)
+                            : [...p.ignored, s.key],
+                        }),
                   })
                 }
               >
-                {ignored && <Undo2 />}
-                {ignored ? "Restore" : "Ignore"}
+                {(ignored || s.completed) && <Undo2 />}
+                {s.completed ? "Reopen" : ignored ? "Restore" : "Ignore"}
               </button>
             </div>
           ))}
         </div>
       ) : (
-        <Empty>No {ignored ? "ignored" : "open"} suggestions.</Empty>
+        <Empty>No {status.toLowerCase()} suggestions.</Empty>
       )}
       <p className="hint">
-        Suggestions match recorded versions against built-in rules. Ignored items stay out of future
-        AI exports.
+        Suggestions match recorded versions against built-in rules. Agents only see open
+        suggestions.
       </p>
     </>
   );
 }
 
-export function Technologies({ projects, actions }: { projects: Project[]; actions: Actions }) {
+export function Technologies({ projects }: { projects: Project[] }) {
   const [term, setTerm] = useState("");
   const items = projects
     .flatMap((p) => p.apps.flatMap((a) => a.stack.map((t) => ({ p, a, t }))))
@@ -346,13 +378,8 @@ export function Technologies({ projects, actions }: { projects: Project[]; actio
       {items.length ? (
         <div className="rows">
           {items.map(({ p, a, t }, i) => (
-            <button
-              type="button"
-              className="row"
-              key={a.id + t.name + String(i)}
-              onClick={() => actions.open(p)}
-            >
-              <Emblem cover={p.cover} />
+            <Route className="row" key={a.id + t.name + String(i)} href={projectUrl(p)}>
+              <Technology name={t.name} />
               <span className="grow">
                 <strong>
                   {t.name} {t.version}
@@ -363,7 +390,7 @@ export function Technologies({ projects, actions }: { projects: Project[]; actio
               </span>
               {stamp(a.updatedAt)}
               <ArrowUpRight />
-            </button>
+            </Route>
           ))}
         </div>
       ) : (
@@ -387,10 +414,10 @@ export function Detail({ project: p, actions }: { project: Project; actions: Act
   return (
     <div className="detail">
       <div className="banner">
-        <Scenery cover={p.cover} priority />
+        <Scenery cover={p.cover} screenshot={p.screenshot} priority />
       </div>
       <div className="spread">
-        <Emblem cover={p.cover} />
+        <Emblem cover={p.cover} favicon={p.favicon} />
         <div className="inline">
           <button
             className="icon"
@@ -424,12 +451,7 @@ export function Detail({ project: p, actions }: { project: Project; actions: Act
       {p.apps.length ? (
         <div className="rows">
           {p.apps.map((a) => (
-            <button
-              type="button"
-              className="row"
-              key={a.id}
-              onClick={() => actions.edit({ kind: "app", project: p, item: a })}
-            >
+            <Route className="row" key={a.id} scroll={false} href={`${projectUrl(p)}&app=${a.id}`}>
               <Boxes />
               <span className="grow">
                 <strong>{a.name}</strong>
@@ -437,7 +459,7 @@ export function Detail({ project: p, actions }: { project: Project; actions: Act
               </span>
               {stamp(a.updatedAt)}
               <ChevronRight />
-            </button>
+            </Route>
           ))}
         </div>
       ) : (
@@ -447,7 +469,7 @@ export function Detail({ project: p, actions }: { project: Project; actions: Act
         <h2>Knowledge</h2>
         <Add label="New entry" click={() => actions.edit({ kind: "entry", project: p })} />
       </div>
-      <Knowledge projects={[p]} actions={actions} detail />
+      <Knowledge projects={[p]} detail />
       <h2 className="section">Suggestions</h2>
       <Suggestions projects={[p]} actions={actions} detail />
     </div>

@@ -21,9 +21,9 @@ aside {
   padding: 21px 10px 24px;
 }
 .quick,
-nav button,
+nav a,
 .bottom a,
-.local {
+.account {
   width: 100%;
   display: flex;
   align-items: center;
@@ -57,9 +57,9 @@ nav h3 {
   font-weight: 520;
   color: var(--muted);
 }
-nav button:hover,
+nav a:hover,
 .bottom a:hover,
-.local:hover {
+.account:hover {
   background: var(--soft);
   color: var(--ink);
 }
@@ -88,7 +88,7 @@ nav [aria-current] {
   margin-top: auto;
   padding-top: 38px;
 }
-.local {
+.account {
   border-top: 1px solid var(--line);
   margin: 14px 0 0;
   padding: 18px 9px;
@@ -97,7 +97,7 @@ nav [aria-current] {
   color: var(--ink);
   font-weight: 560;
 }
-.local > svg:first-child {
+.account > svg:first-child {
   width: 30px;
   height: 30px;
   background: var(--paper);
@@ -105,7 +105,7 @@ nav [aria-current] {
   padding: 6px;
   border-radius: 8px;
 }
-.local small {
+.account small {
   font-weight: 420;
 }
 .truncate {
@@ -137,15 +137,15 @@ header strong {
   margin: 0 6px 0 2px;
 }
 .crumb,
-.sample {
+.status {
   color: var(--muted);
   white-space: nowrap;
 }
 .crumb:hover,
-.sample:hover {
+.status:hover {
   color: var(--ink);
 }
-.sample {
+.status {
   margin-left: auto;
   display: flex;
   align-items: center;
@@ -157,7 +157,7 @@ header strong {
   font-weight: 500;
   line-height: 1.2;
 }
-.sample i {
+.status i {
   width: 6px;
   height: 6px;
   border-radius: 50%;
@@ -348,7 +348,23 @@ main {
   min-height: 23px;
 }
 .card .tags {
+  container-type: inline-size;
   flex-wrap: nowrap;
+}
+.tags .narrow-total {
+  display: none;
+}
+.tags :is(.tag-total, .narrow-total) {
+  flex-shrink: 0;
+}
+@container (max-width: 290px) {
+  .card .tags span:nth-child(3),
+  .card .tags .tag-total {
+    display: none;
+  }
+  .card .tags .narrow-total {
+    display: block;
+  }
 }
 .tags span {
   white-space: nowrap;
@@ -467,7 +483,7 @@ main {
   border-radius: 10px;
   font-size: 14px;
 }
-button.row:hover {
+:is(button, a).row:hover {
   background: var(--side);
 }
 .row + .row {
@@ -703,7 +719,7 @@ fieldset {
   .divider {
     display: none;
   }
-  .sample {
+  .status {
     font-size: 11px;
     padding: 6px 8px;
     gap: 5px;
@@ -872,4 +888,109 @@ input[hidden] {
 }
 .agent-access button {
   justify-self: start;
+}
+.tech-icon {
+  color: var(--secondary);
+}
+.tags .tech-icon {
+  width: 13px;
+  height: 13px;
+  margin-right: 5px;
+  vertical-align: -2px;
+}
+.emblem img {
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+}
+.card .emblem img,
+.detail .emblem img {
+  width: 30px;
+  height: 30px;
+}
+.suggestion a:hover,
+.access a:hover {
+  text-decoration: underline;
+}
+.suggestion a {
+  font-weight: 550;
+}
+button:disabled {
+  opacity: 0.55;
+  cursor: progress;
+}
+[data-preview] .heading .primary,
+[data-preview] .section .primary,
+[data-preview] .card-tools button,
+[data-preview] .suggestion .button,
+[data-preview] .detail .inline button:not(:last-child) {
+  display: none;
+}
+.access {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  background: var(--side);
+  padding: clamp(16px, 3vw, 40px);
+  gap: 32px;
+}
+.access-top {
+  margin: 0 auto;
+  width: 100%;
+  max-width: 1440px;
+}
+.access main {
+  width: min(100%, 424px);
+  padding: 0;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  overflow: hidden;
+  border-radius: 20px;
+  box-shadow:
+    0 12px 40px -20px #21180424,
+    var(--shadow);
+}
+.access-art {
+  aspect-ratio: 2.9;
+}
+.access-content {
+  padding: clamp(22px, 6vw, 36px);
+  display: grid;
+  gap: 14px;
+}
+.access h1 {
+  font-size: 28px;
+}
+.access form {
+  margin-top: 8px;
+  gap: 20px;
+}
+.access .button {
+  min-height: 44px;
+  font-size: 14px;
+  border-radius: 10px;
+}
+.auth-switch {
+  padding-top: 6px;
+  font-size: 13px;
+  color: var(--muted);
+  text-align: center;
+}
+.auth-switch a {
+  color: var(--ink);
+  font-weight: 560;
+}
+.auth-switch a:hover {
+  color: var(--hint);
+}
+.auth-switch svg {
+  width: 15px;
+  height: 15px;
+  vertical-align: -3px;
+}
+.access footer {
+  color: var(--muted);
+  font-size: 13px;
+  word-spacing: 3px;
+  text-align: center;
 }

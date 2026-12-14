@@ -29,6 +29,80 @@ const entry = z.object({
   body: safe(4000).pipe(z.string().min(1, "Add some context.")),
   appId: id.nullable(),
 });
+export const suggestionKey = z.string().regex(/^[\w-]{1,60}\/[\w-]{1,60}$/);
+export const evidence = safe(600).pipe(z.string().min(1, "Describe the result."));
+const completion = z.object({
+  key: suggestionKey,
+  completedAt: z.iso.datetime(),
+  summary: evidence,
+  verification: evidence,
+});
+
+// Only accept small, self-contained, single-frame WebP thumbnails. A fixed
+// image type avoids remote requests, SVG, arbitrary URLs and embedded metadata.
+function thumbnail(max: number, width: number, height: number) {
+  return z
+    .string()
+    .max(Math.ceil(max / 3) * 4)
+    .refine((value) => {
+      if (value.length > Math.ceil(max / 3) * 4 || !/^UklGR[A-Za-z0-9+/]+={0,2}$/.test(value))
+        return false;
+      try {
+        const raw = atob(value);
+        if (raw.length > max || raw.length < 30 || btoa(raw) !== value) return false;
+        const bytes = new DataView(Uint8Array.from(raw, (c) => c.charCodeAt(0)).buffer);
+        if (
+          raw.slice(0, 4) !== "RIFF" ||
+          raw.slice(8, 12) !== "WEBP" ||
+          bytes.getUint32(4, true) !== raw.length - 8
+        )
+          return false;
+        let image = false;
+        for (let offset = 12; offset < raw.length; ) {
+          const tag = raw.slice(offset, offset + 4);
+          const size = bytes.getUint32(offset + 4, true);
+          const start = offset + 8;
+          offset = start + size + (size % 2);
+          if (image || offset > raw.length || !size) return false;
+          if (tag === "ALPH") continue;
+          if (tag === "VP8X") {
+            if (
+              start !== 20 ||
+              size !== 10 ||
+              bytes.getUint8(start) & ~16 ||
+              (bytes.getUint32(start + 4, true) & 0xffffff) >= width ||
+              bytes.getUint32(start + 6, true) >>> 8 >= height
+            )
+              return false;
+          } else if (tag === "VP8 ") {
+            if (
+              size < 10 ||
+              raw.slice(start + 3, start + 6) !== "\x9d\x01\x2a" ||
+              bytes.getUint16(start + 6, true) > width ||
+              bytes.getUint16(start + 8, true) > height
+            )
+              return false;
+            image = true;
+          } else if (tag === "VP8L") {
+            const bits = bytes.getUint32(start + 1, true);
+            if (
+              size < 5 ||
+              raw[start] !== "\x2f" ||
+              (bits & 16383) >= width ||
+              ((bits >>> 14) & 16383) >= height
+            )
+              return false;
+            image = true;
+          } else return false;
+        }
+        return image;
+      } catch {
+        return false;
+      }
+    }, "Choose a smaller WebP thumbnail without metadata.");
+}
+export const favicon = thumbnail(4096, 64, 64);
+export const screenshot = thumbnail(32768, 960, 420);
 const project = z
   .object({
     ...dated,
@@ -38,8 +112,18 @@ const project = z
     pinned: z.boolean(),
     apps: z.array(app),
     entries: z.array(entry),
-    ignored: z.array(safe(128).pipe(z.string().regex(/^[\w-]{1,60}\/[\w-]{1,60}$/))),
+    ignored: z.array(suggestionKey),
+    completed: z.array(completion).optional(),
+    favicon: favicon.optional(),
+    screenshot: screenshot.optional(),
   })
+  .refine((p) => {
+    const keys = p.completed?.map((c) => c.key) ?? [];
+    return (
+      new Set(keys).size === keys.length &&
+      keys.every((k) => !p.ignored.includes(k) && p.apps.some((a) => k.startsWith(`${a.id}/`)))
+    );
+  }, "Invalid suggestion decision")
   .refine(
     (p) => p.entries.every((e) => !e.appId || p.apps.some((a) => a.id === e.appId)),
     "Unknown app",
@@ -106,17 +190,29 @@ const rules = [
 export function suggestions(p: Project) {
   return p.apps.flatMap((a) =>
     rules
-      .filter((r) =>
-        a.stack.some(
-          (t) =>
-            t.name.toLowerCase() === r.technology.toLowerCase() && satisfies(t.version, r.range),
-        ),
+      .filter(
+        (r) =>
+          p.completed?.some((c) => c.key === `${a.id}/${r.id}`) ||
+          a.stack.some(
+            (t) =>
+              t.name.toLowerCase() === r.technology.toLowerCase() && satisfies(t.version, r.range),
+          ),
       )
       .map((rule) => {
         const key = `${a.id}/${rule.id}`;
-        return { ...rule, key, app: a.name, ignored: p.ignored.includes(key) };
+        const completed = p.completed?.find((c) => c.key === key);
+        return {
+          ...rule,
+          key,
+          app: a.name,
+          ignored: p.ignored.includes(key),
+          ...(completed ? { completed } : {}),
+        };
       }),
   );
+}
+export function isOpen(s: ReturnType<typeof suggestions>[number]) {
+  return !s.ignored && !s.completed;
 }
 export function context(p: Project) {
   const { id, name, description, updatedAt, apps, entries } = p;
@@ -127,13 +223,12 @@ export function context(p: Project) {
     updatedAt,
     apps,
     entries,
-    suggestions: suggestions(p).filter((s) => !s.ignored),
+    suggestions: suggestions(p).filter(isOpen),
   };
 }
 export function agentSnapshot(data: Catalog) {
   return { version: 1, sample: data.sample, projects: data.projects.map(context) };
 }
-export const storageKey = "kolek.workspace.v1";
 
 // Validate the exported format at the local tool boundary. Strip unknown fields.
 const exportedSuggestion = z.object({

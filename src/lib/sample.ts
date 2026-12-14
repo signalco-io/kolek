@@ -35,7 +35,7 @@ function example(
   };
 }
 
-// Fictional examples only. This module is included in the public static build.
+// Fictional examples only. Used by tests and the read-only static preview.
 export const sample: Catalog = {
   version: 1,
   sample: true,

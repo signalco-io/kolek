@@ -27,7 +27,11 @@ const ttl = 8 * 3600;
 const unauthorized = () => new Problem(401, "Sign in with your workspace passkey.");
 const bad = () =>
   new Problem(400, "Invalid request. Check the workspace for credentials or unsupported values.");
-const version = z.string().min(1).max(128);
+const version = z
+  .string()
+  .min(1)
+  .max(128)
+  .refine((v) => v !== "*");
 const action = z.discriminatedUnion("op", [
   issue,
   list,
@@ -218,6 +222,8 @@ export async function cloud(
     }
     const session = await store.read(key, "session");
     if (cmd.op === "logout") {
+      const expected = request.headers.get("x-kolek-session");
+      if (expected && expected !== digest(`tab/${key}`)) throw unauthorized();
       if (session) await store.remove(session);
       return json({ ok: true }, 200, cookie("", 0));
     }
@@ -227,6 +233,10 @@ export async function cloud(
       !(Number(session.expires) > Date.now())
     )
       throw unauthorized();
+    // A cookie is shared by tabs. Never apply a stale tab's edits to another session.
+    const sessionId = digest(`tab/${key}`);
+    const expectedSession = request.headers.get("x-kolek-session");
+    if (expectedSession && expectedSession !== sessionId) throw unauthorized();
     const ownerId = session.workspace;
     if (cmd.op === "agents" || cmd.op === "issue_agent" || cmd.op === "revoke_agent") {
       return json(await manage(store, ownerId, cmd));
@@ -257,12 +267,23 @@ export async function cloud(
       return json({ ok: true });
     }
     return json({
+      sessionId,
+      expires: session.expires,
       data: current ? catalog.parse(current.data) : null,
       version: current?._etag ?? null,
       updatedAt: current?.updatedAt ?? null,
     });
   } catch (error) {
-    if (error instanceof Problem) return json({ error: error.message }, error.status);
-    return json({ error: "Cloud storage is unavailable. Your local workspace is unchanged." }, 503);
+    if (error instanceof Problem)
+      return json(
+        {
+          error: error.message,
+          ...(error.status === 401
+            ? { registration: enrollment === "enabled" ? "open" : enrollment ? "invite" : "closed" }
+            : {}),
+        },
+        error.status,
+      );
+    return json({ error: "Cloud storage is unavailable. Try again." }, 503);
   }
 }

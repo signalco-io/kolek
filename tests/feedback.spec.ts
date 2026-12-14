@@ -11,7 +11,7 @@ test("self-hosted builds do not load Signalco feedback", async ({ page }) => {
     return route.abort();
   });
   await page.goto("/");
-  await expect(page.getByRole("article")).toHaveCount(6);
+  await expect(page.getByRole("heading", { name: "Workspace unavailable" })).toBeVisible();
   await expect(page.getByRole("button", { name: label })).toHaveCount(0);
   expect(contacts).toEqual([]);
 });

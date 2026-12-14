@@ -5,8 +5,8 @@ import {
   Boxes,
   ChevronRight,
   ChevronsUpDown,
+  Cloud,
   FolderClosed,
-  HardDrive,
   Layers3,
   Menu,
   Moon,
@@ -17,11 +17,14 @@ import {
   Sun,
   X,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { Access } from "../components/access";
 import { Dialog } from "../components/dialog";
 import { Editor, type EditorState } from "../components/editor";
 import { Feedback } from "../components/feedback";
 import { Emblem, Logo } from "../components/identity";
+import { projectUrl, Route, visit } from "../components/navigation";
 import {
   type Actions,
   Detail,
@@ -31,8 +34,16 @@ import {
   Technologies,
 } from "../components/views";
 import { Workspace } from "../components/workspace";
-import { type Catalog, catalog, type Project, storageKey, suggestions } from "../lib/catalog";
-import { sample } from "../lib/sample";
+import { type Catalog, catalog, isOpen, type Project, suggestions } from "../lib/catalog";
+import {
+  type Enrollment,
+  type Remote,
+  type RequestCloud,
+  readWorkspace,
+  request,
+  SignedOut,
+} from "../lib/session";
+
 import "./workspace.css";
 
 const sections = {
@@ -51,7 +62,7 @@ function SearchProjects({
   close,
 }: {
   data: Catalog;
-  open: Actions["open"];
+  open: (p: Project) => void;
   close: () => void;
 }) {
   const [query, setQuery] = useState("");
@@ -85,11 +96,11 @@ function SearchProjects({
       </label>
       {hits.length ? (
         hits.map((p) => (
-          <button type="button" className="row" key={p.id} onClick={() => open(p)}>
-            <Emblem cover={p.cover} />
+          <Route className="row" key={p.id} href={projectUrl(p)} onClick={close}>
+            <Emblem cover={p.cover} favicon={p.favicon} />
             <span className="grow">{p.name}</span>
             <ChevronRight />
-          </button>
+          </Route>
         ))
       ) : (
         <small>No matches found.</small>
@@ -99,34 +110,166 @@ function SearchProjects({
 }
 
 export default function Home() {
-  const [data, setData] = useState<Catalog>(sample);
-  const [section, setSection] = useState<Section>("Projects");
-  const [projectId, setProjectId] = useState("");
-  const [modal, setModal] = useState<Modal>(null);
+  const [remote, setRemote] = useState<Remote | null>(null);
+  const [registration, setRegistration] = useState<Enrollment>("invite");
+  const [loading, setLoading] = useState(true);
+  const [problem, setProblem] = useState("");
+  const load = useCallback(async () => {
+    setLoading(true);
+    setProblem("");
+    try {
+      setRemote(await readWorkspace(request));
+    } catch (error) {
+      if (error instanceof SignedOut) setRegistration(error.registration);
+      else setProblem(error instanceof Error ? error.message : "Could not open your workspace.");
+      setRemote(null);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  const logout = useCallback(() => {
+    setRemote(null);
+    visit("/", true);
+  }, []);
+  useEffect(() => {
+    if (!remote?.sessionId) return;
+    const channel =
+      typeof BroadcastChannel !== "undefined" ? new BroadcastChannel("kolek.auth") : null;
+    if (channel) channel.onmessage = () => logout();
+    const timer = setTimeout(logout, Math.max(0, remote.expires - Date.now()));
+    return () => {
+      clearTimeout(timer);
+      channel?.close();
+    };
+  }, [remote, logout]);
+  async function send(payload: Record<string, unknown>) {
+    try {
+      return await request(payload, remote?.sessionId);
+    } catch (e) {
+      if (e instanceof SignedOut) {
+        setRegistration(e.registration);
+        logout();
+      }
+      throw e;
+    }
+  }
+  async function preview() {
+    const { sample } = await import("../lib/sample");
+    setRemote({ data: sample, version: null, updatedAt: null, sessionId: "", expires: 0 });
+  }
+  if (!remote)
+    return (
+      <Suspense fallback={<p role="status">Opening your workspace…</p>}>
+        <Access
+          load={load}
+          loading={loading}
+          registration={registration}
+          problem={problem}
+          preview={process.env.NEXT_PUBLIC_KOLEK_CLOUD === "enabled" ? undefined : preview}
+        />
+      </Suspense>
+    );
+  return (
+    <Suspense fallback={<p role="status">Opening your workspace…</p>}>
+      <Dashboard
+        key={remote.sessionId}
+        initial={remote}
+        send={send}
+        logout={() => {
+          if (typeof BroadcastChannel !== "undefined") {
+            const channel = new BroadcastChannel("kolek.auth");
+            channel.postMessage("logout");
+            channel.close();
+          }
+          logout();
+          void load();
+        }}
+      />
+    </Suspense>
+  );
+}
+
+function Dashboard({
+  initial,
+  send,
+  logout,
+}: {
+  initial: Remote;
+  send: RequestCloud;
+  logout: () => void;
+}) {
+  const [remote, setRemote] = useState(initial);
+  const preview = !remote.sessionId;
+  const data = remote.data;
+  const params = useSearchParams();
+  const raw = params.get("section");
+  const section = raw && Object.hasOwn(sections, raw) ? (raw as Section) : "Projects";
+  const projectId = params.get("project");
+  const [dialog, setModal] = useState<Modal>(null);
+  const [saving, setSaving] = useState(false);
+  const writing = useRef(false);
+  const current = data.projects.find((p) => p.id === projectId);
+  const app = current?.apps.find((a) => a.id === params.get("app"));
+  const entry = current?.entries.find((e) => e.id === params.get("entry"));
+  const modal: Modal =
+    current && app
+      ? { kind: "app", project: current, item: app }
+      : current && entry
+        ? { kind: "entry", project: current, item: entry }
+        : dialog;
+  const close = () => {
+    setModal(null);
+    if (current && (app || entry)) {
+      if (history.state?.kolekDetail) history.back();
+      else visit(projectUrl(current), true, false);
+    }
+  };
   const [dark, setDark] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [drawer, setDrawer] = useState(false);
   const [problem, setProblem] = useState("");
-  const saved = useRef<string | null>(null);
-  const [loaded, setLoaded] = useState(false);
-  const current = data.projects.find((p) => p.id === projectId);
   const pinned = data.projects.filter((p) => p.pinned);
-  const count = data.projects.flatMap(suggestions).filter((s) => !s.ignored).length;
+  const count = data.projects.flatMap(suggestions).filter(isOpen).length;
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem(storageKey);
-      if (raw !== null) setData(catalog.parse(JSON.parse(raw)));
-      saved.current = raw;
-      setDark(localStorage.getItem("kolek.appearance") === "dark");
-      setLoaded(true);
-    } catch {
-      setProblem(
-        "Local data could not be opened. Examples are shown read-only to protect any saved changes.",
-      );
+    document.title = `${current?.name ?? section} · Kolek`;
+  }, [current, section]);
+  // Refresh after switching back from an agent or another tab. Never refresh
+  // under an editor or apply a response that raced a newer write.
+  useEffect(() => {
+    if (preview || saving || modal) return;
+    let active = true;
+    async function refresh() {
+      try {
+        const latest = await readWorkspace(send);
+        if (active && !writing.current && latest.version !== remote.version) setRemote(latest);
+      } catch {
+        if (active) setProblem("Unable to refresh your workspace. Reload to try again.");
+      }
     }
+    window.addEventListener("focus", refresh);
+    window.addEventListener("pageshow", refresh);
+    return () => {
+      active = false;
+      window.removeEventListener("focus", refresh);
+      window.removeEventListener("pageshow", refresh);
+    };
+  }, [modal, preview, saving, send, remote.version]);
+  useEffect(() => {
+    function back() {
+      setModal(null);
+      setDrawer(false);
+    }
+    window.addEventListener("popstate", back);
     function onKey(e: KeyboardEvent) {
       if (e.key === "Escape") setDrawer(false);
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+      if (
+        (e.metaKey || e.ctrlKey) &&
+        e.key.toLowerCase() === "k" &&
+        !document.querySelector("dialog[open]")
+      ) {
         e.preventDefault();
         setDrawer(false);
         setModal((m) => m ?? "search");
@@ -138,70 +281,74 @@ export default function Home() {
     desktop.addEventListener("change", closeDrawer);
     return () => {
       window.removeEventListener("keydown", onKey);
+      window.removeEventListener("popstate", back);
       desktop.removeEventListener("change", closeDrawer);
     };
   }, []);
-  function navigate(next: Section, p?: Project) {
-    setSection(next);
-    setProjectId(p?.id ?? "");
+  function open(p: Project) {
+    visit(projectUrl(p));
     setDrawer(false);
     setModal(null);
-    window.scrollTo(0, 0);
   }
-  function persist(next: Catalog) {
-    if (!loaded) throw new Error("Storage is unavailable. Your changes were not saved.");
+  async function persist(next: Catalog) {
+    if (preview) throw new Error("Examples are read-only.");
+    if (writing.current) throw new Error("A save is in progress.");
     const checked = catalog.safeParse(next);
     if (!checked.success) throw new Error(checked.error.issues[0]?.message);
+    writing.current = true;
+    setSaving(true);
     try {
-      const raw = localStorage.getItem(storageKey);
-      if (saved.current !== raw) throw new Error();
-      const serialized = JSON.stringify(checked.data);
-      localStorage.setItem(storageKey, serialized);
-      saved.current = serialized;
-    } catch {
-      throw new Error(
-        "Unable to save. Check browser storage or reload to get changes from another tab.",
-      );
+      const result = await send({ op: "write", version: remote.version, data: checked.data });
+      setRemote({
+        ...remote,
+        version: result.version,
+        updatedAt: result.updatedAt,
+        data: checked.data,
+      });
+      setProblem("");
+    } finally {
+      writing.current = false;
+      setSaving(false);
     }
-    setData(checked.data);
-    setModal(null);
-    setProblem("");
   }
-  function save(p: Project | null) {
+  async function save(p: Project | null) {
     const original = typeof modal === "object" ? modal?.project : undefined;
     const projects = !p
       ? data.projects.filter((item) => item.id !== original?.id)
       : original
         ? data.projects.map((item) => (item.id === p.id ? p : item))
         : [p, ...data.projects];
-    persist({ ...data, projects });
-    if (!original && p) navigate("Projects", p);
-    if (!p) navigate("Projects");
+    const previous = location.href;
+    await persist({ ...data, projects });
+    if (previous !== location.href) return;
+    close();
+    if (!original && p) open(p);
+    if (!p) visit("/", true);
   }
   const actions: Actions = {
-    open: (p) => navigate("Projects", p),
     edit: setModal,
-    update: (p) => {
+    update: async (p) => {
       try {
-        persist({
+        await persist({
           ...data,
           projects: data.projects.map((item) =>
             item.id === p.id ? { ...p, updatedAt: new Date().toISOString() } : item,
           ),
         });
       } catch (e) {
-        setProblem(String(e));
+        setProblem(e instanceof Error ? e.message : "Unable to save.");
       }
     },
   };
-  const close = () => setModal(null);
   const settings = () => {
     setDrawer(false);
-    setModal("workspace");
+    if (preview) logout();
+    else setModal("workspace");
   };
   return (
     <div
       className={`shell${collapsed ? " collapsed" : ""}${drawer ? " expanded" : ""}`}
+      data-preview={preview || undefined}
       data-theme={dark ? "dark" : "light"}
     >
       {drawer && (
@@ -214,9 +361,9 @@ export default function Home() {
       )}
       <aside>
         <div className="wordmark spread">
-          <button type="button" aria-label="Kolek home" onClick={() => navigate("Projects")}>
+          <Route aria-label="Kolek home" href="/" onClick={() => setDrawer(false)}>
             <Logo />
-          </button>
+          </Route>
           <button
             type="button"
             aria-label="Close navigation"
@@ -242,31 +389,31 @@ export default function Home() {
           {(Object.keys(sections) as Section[]).map((key) => {
             const Icon = sections[key];
             return (
-              <button
-                type="button"
+              <Route
                 key={key}
                 aria-current={section === key && !current ? "page" : undefined}
-                onClick={() => navigate(key)}
+                href={key === "Projects" ? "/" : `/?section=${key}`}
+                onClick={() => setDrawer(false)}
               >
                 <Icon />
                 {key}
                 {key === "Suggestions" && count > 0 && <span className="badge">{count}</span>}
-              </button>
+              </Route>
             );
           })}
           {pinned.length > 0 && (
             <>
               <h3>Pinned</h3>
               {pinned.map((p) => (
-                <button
-                  type="button"
+                <Route
                   key={p.id}
                   aria-current={p === current ? "page" : undefined}
-                  onClick={() => actions.open(p)}
+                  href={projectUrl(p)}
+                  onClick={() => setDrawer(false)}
                 >
-                  <Emblem cover={p.cover} />
+                  <Emblem cover={p.cover} favicon={p.favicon} />
                   <span className="truncate">{p.name}</span>
-                </button>
+                </Route>
               ))}
             </>
           )}
@@ -281,10 +428,11 @@ export default function Home() {
             GitHub
             <ArrowUpRight className="end" />
           </a>
-          <button className="local" type="button" onClick={settings}>
-            <HardDrive />
+          <button className="account" type="button" onClick={settings}>
+            <Cloud />
             <span>
-              Local workspace<small>On this browser</small>
+              {preview ? "Exit preview" : "My workspace"}
+              <small>{preview ? "Read-only examples" : "Account & MCP"}</small>
             </span>
             <ChevronsUpDown className="end" />
           </button>
@@ -309,68 +457,61 @@ export default function Home() {
             <Menu />
           </button>
           <span className="divider" />
-          <button
-            type="button"
-            className={current ? "crumb back" : "crumb"}
-            onClick={() => navigate("Projects")}
-          >
+          <Route className={current ? "crumb back" : "crumb"} href="/">
             {current ? "Projects" : "Workspace"}
-          </button>
+          </Route>
           <ChevronRight />
           <strong className="truncate">{current?.name ?? section}</strong>
-          <button type="button" className="sample" onClick={settings}>
+          <button type="button" className="status" onClick={settings}>
             <i />
-            {data.sample ? "Sample data" : "Local data"}
+            {preview ? "Preview" : saving ? "Saving…" : "Account"}
           </button>
           <Feedback />
           <button
             type="button"
             aria-label={dark ? "Use light theme" : "Use dark theme"}
             className="icon"
-            onClick={() => {
-              setDark(!dark);
-              try {
-                localStorage.setItem("kolek.appearance", dark ? "light" : "dark");
-              } catch {
-                setProblem("Could not save your theme preference.");
-              }
-            }}
+            onClick={() => setDark(!dark)}
           >
             {dark ? <Sun /> : <Moon />}
           </button>
         </header>
         <main>
           {problem && <p role="alert">{problem}</p>}
-          {current ? (
+          {projectId && !current ? (
+            <p>
+              Project unavailable. <Route href="/">Go to projects</Route>
+            </p>
+          ) : current ? (
             <Detail key={current.id} actions={actions} project={current} />
           ) : section === "Projects" ? (
             <Projects projects={data.projects} actions={actions} />
           ) : section === "Knowledge" ? (
-            <Knowledge projects={data.projects} actions={actions} />
+            <Knowledge projects={data.projects} />
           ) : section === "Technologies" ? (
-            <Technologies projects={data.projects} actions={actions} />
+            <Technologies projects={data.projects} />
           ) : (
             <Suggestions projects={data.projects} actions={actions} />
           )}
         </main>
       </div>
-      {modal === "search" && <SearchProjects data={data} open={actions.open} close={close} />}
+      {modal === "search" && <SearchProjects data={data} open={open} close={close} />}
       {modal === "workspace" && (
         <Workspace
-          data={data}
-          replace={(d) => {
-            try {
-              persist(d);
-              navigate("Projects");
-            } catch (e) {
-              close();
-              setProblem(String(e));
-            }
+          remote={remote}
+          request={send}
+          logout={logout}
+          replace={async (d) => {
+            await persist(d);
+            close();
+            visit("/", true);
           }}
           close={close}
         />
       )}
-      {modal && typeof modal === "object" && <Editor state={modal} close={close} save={save} />}
+      {modal && typeof modal === "object" && (
+        <Editor key={app?.id ?? entry?.id ?? modal.kind} state={modal} close={close} save={save} />
+      )}
     </div>
   );
 }

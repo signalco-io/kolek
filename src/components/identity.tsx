@@ -45,16 +45,28 @@ const symbols = {
   fields: <path d="M14 1 3 14h7L8 23l13-14h-8Z" />,
   tide: <path d="M1 21 12 2l-1 14Zm13-5V6l8 15-8-2Z" />,
 };
-export function Emblem({ cover }: { cover: Cover }) {
+export function Emblem({ cover, favicon }: { cover: Cover; favicon?: string }) {
   return (
     <span className={`emblem ${cover}`}>
-      <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor">
-        {symbols[cover]}
-      </svg>
+      {favicon ? (
+        <Image width={32} height={32} alt="" src={`data:image/webp;base64,${favicon}`} />
+      ) : (
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor">
+          {symbols[cover]}
+        </svg>
+      )}
     </span>
   );
 }
-export function Scenery({ cover, priority = false }: { cover: Cover; priority?: boolean }) {
+export function Scenery({
+  cover,
+  priority = false,
+  screenshot,
+}: {
+  cover: Cover;
+  priority?: boolean;
+  screenshot?: string;
+}) {
   return (
     <Image
       alt=""
@@ -62,7 +74,7 @@ export function Scenery({ cover, priority = false }: { cover: Cover; priority?: 
       height={380}
       loading={priority ? "eager" : "lazy"}
       className="scenery"
-      src={`/covers/${cover}.webp`}
+      src={screenshot ? `data:image/webp;base64,${screenshot}` : `/covers/${cover}.webp`}
     />
   );
 }
