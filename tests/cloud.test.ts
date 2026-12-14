@@ -8,12 +8,19 @@ import { memory } from "./memory.ts";
 const origin = "https://example.test";
 function fixture() {
   const state = memory();
-  const request = (body: unknown, token = "", site = origin, register = "enabled") =>
+  const request = (
+    body: unknown,
+    token = "",
+    site = origin,
+    register = "enabled",
+    sessionId = "",
+  ) =>
     cloud(
       new Request(`${origin}/api/cloud/`, {
         method: "POST",
         headers: {
           origin: site,
+          "x-kolek-session": sessionId,
           "content-type": "application/json",
           cookie: `__Host-kolek=${token}`,
         },
@@ -109,4 +116,18 @@ test("invite-only enrollment checks expiry and revocation without storing the co
     403,
   );
   assert.equal(docs.size, 0);
+});
+
+test("an editor open in another tab cannot write after switching accounts", async () => {
+  const { session, request } = fixture();
+  const { registration } = await (await request({ op: "read" }, "", origin, "invite-only")).json();
+  assert.equal(registration, "invite");
+  const a = await session("first");
+  const b = await session("second");
+  const { sessionId } = await (await request({ op: "read" }, a)).json();
+  assert(sessionId && sessionId !== a);
+  const write = { op: "write", version: null, data: sample };
+  assert.equal((await request(write, b, origin, "enabled", sessionId)).status, 401);
+  assert.equal((await request({ ...write, version: "*" }, b)).status, 400);
+  assert.equal((await (await request({ op: "read" }, b)).json()).data, null);
 });

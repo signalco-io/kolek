@@ -24,7 +24,7 @@ export function Editor({
 }: {
   state: EditorState;
   close: () => void;
-  save: (value: Project | null) => void;
+  save: (value: Project | null) => Promise<void>;
 }) {
   const p = state.project;
   const item = state.kind === "project" ? state.project : state.item;
@@ -36,7 +36,11 @@ export function Editor({
   const [error, setError] = useState("");
   const linked = app && p?.entries.some((e) => e.appId === app.id);
 
-  function submit(form: FormData) {
+  const [busy, setBusy] = useState(false);
+  const [art, setArt] = useState({ favicon: p?.favicon, screenshot: p?.screenshot });
+  async function submit(form: FormData) {
+    if (busy) return;
+    setBusy(true);
     const field = (key: string) => String(form.get(key) ?? "").trim();
     const now = new Date().toISOString();
     const name = field("name");
@@ -44,21 +48,24 @@ export function Editor({
     try {
       if (confirm) {
         if (state.kind === "project") {
-          save(null);
+          await save(null);
           return;
         }
         if (!p) return;
-        save({
+        await save({
           ...p,
           updatedAt: now,
           apps: p.apps.filter((a) => a.id !== item?.id),
           entries: p.entries
             .filter((e) => e.id !== item?.id)
             .map((e) => (e.appId === item?.id ? { ...e, appId: null, updatedAt: now } : e)),
+          completed: p.completed?.filter((c) => !c.key.startsWith(`${item?.id}/`)),
           ignored: p.ignored.filter((k) => !k.startsWith(`${item?.id}/`)),
         });
       } else if (state.kind === "project") {
-        save({
+        await save({
+          ...p,
+          ...art,
           ...base,
           name,
           description: field("description"),
@@ -70,7 +77,7 @@ export function Editor({
         });
       } else if (state.kind === "app" && p) {
         const next = { ...base, name, stack: parseStack(field("stack")) };
-        save({
+        await save({
           ...p,
           updatedAt: now,
           apps: app ? p.apps.map((a) => (a.id === app.id ? next : a)) : [next, ...p.apps],
@@ -83,7 +90,7 @@ export function Editor({
           appId: field("appId") || null,
           body: field("body"),
         };
-        save({
+        await save({
           ...p,
           updatedAt: now,
           entries: note
@@ -93,6 +100,8 @@ export function Editor({
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save your changes.");
+    } finally {
+      setBusy(false);
     }
   }
   return (
@@ -106,7 +115,7 @@ export function Editor({
         {confirm ? (
           <p>
             Delete <strong>{note?.title ?? app?.name ?? p?.name}</strong>
-            {state.kind === "project" ? " and its apps and knowledge" : ""} from this browser?{" "}
+            {state.kind === "project" ? " and its apps and knowledge" : ""} from your workspace?{" "}
             {linked ? "Linked notes will move to the project. " : ""}This cannot be undone.
           </p>
         ) : (
@@ -140,21 +149,38 @@ export function Editor({
                 </label>
                 <fieldset>
                   <legend>Cover</legend>
+                  {art.screenshot && (
+                    <div className="cover">
+                      <Scenery cover={cover} screenshot={art.screenshot} />
+                    </div>
+                  )}
                   <div className="covers">
                     {covers.map((id) => (
                       <button
                         type="button"
                         aria-label={id}
-                        aria-pressed={cover === id}
+                        aria-pressed={!art.screenshot && cover === id}
                         key={id}
-                        onClick={() => setCover(id)}
+                        onClick={() => {
+                          setCover(id);
+                          setArt({ ...art, screenshot: undefined });
+                        }}
                       >
                         <Scenery cover={id} />
-                        {id === cover && <Check />}
+                        {!art.screenshot && id === cover && <Check />}
                       </button>
                     ))}
                   </div>
                 </fieldset>
+                {art.favicon && (
+                  <button
+                    className="button"
+                    type="button"
+                    onClick={() => setArt({ ...art, favicon: undefined })}
+                  >
+                    Remove custom favicon
+                  </button>
+                )}
               </>
             )}
             {state.kind === "app" && (
@@ -205,7 +231,7 @@ export function Editor({
                 </label>
               </>
             )}
-            <small>Saved in this browser. Never enter passwords, tokens or other secrets.</small>
+            <small>Saved to your account. Never enter passwords, tokens or other secrets.</small>
           </>
         )}
         {error && <p role="alert">{error}</p>}
@@ -223,7 +249,11 @@ export function Editor({
           <button type="button" className="button" onClick={close}>
             Cancel
           </button>
-          <button type="submit" className={confirm ? "button destructive" : "button primary"}>
+          <button
+            type="submit"
+            disabled={busy}
+            className={confirm ? "button destructive" : "button primary"}
+          >
             {confirm ? "Delete" : item ? "Save changes" : `Create ${label}`}
           </button>
         </div>

@@ -50,7 +50,7 @@ Verify the variable names on the project before deploying. Registration is close
 
 Run `node infra/invite.mjs` locally in a private terminal. Set the **production** `KOLEK_ENROLLMENT` variable to the first value, which contains only an expiration timestamp and a hash. Separate multiple values with commas. Redeploy main. Never place the invitation code itself in a deployment setting, repository, URL or project note.
 
-Use the second value in **Local workspace → Cloud workspace → Invitation code** and choose **Create passkey** within 24 hours. Save the passkey on the intended device. The server verifies the invitation again after passkey verification, then records a single claim in Cosmos DB. Generate a fresh invitation if registration fails after the claim. An invitation creates a separate personal workspace and never grants access to an existing one.
+Use the second value in **Create account → Invitation code** and choose **Create passkey** within 24 hours. Save the passkey on the intended device. The server verifies the invitation again after passkey verification, then records a single claim in Cosmos DB. Generate a fresh invitation if registration fails after the claim. An invitation creates a separate personal workspace and never grants access to an existing one.
 
 To revoke unused invitations, remove their values and redeploy. The special value `enabled` allows **any visitor** to create a workspace. Keep public enrollment off on a private installation.
 
@@ -64,5 +64,5 @@ To end the import before registration, replace just the final hash in the three-
 
 1. Inspect both Azure accounts, the workspace partition key, Blob public access and the exact production federated subject. Confirm only container-scoped data roles for the web identity.
 2. Confirm an anonymous workspace read returns 401 on production, while preview returns 503. Check the Vercel deployment commit matches Git.
-3. With a disposable workspace, register a passkey, explicitly save fictional data, make a Blob backup, sign out, sign in and load it. Verify another passkey sees a separate empty workspace. The browser test exercises this flow against memory, not Azure.
-4. To pause cloud access, remove the production `KOLEK_ORIGIN` setting and disable the UI flag, then redeploy. Keep the accounts and state intact. Use a private download or the last saved Blob backup to recover data. Point-in-time recovery of Cosmos and Azure Blob undelete require an authorized operator and a separate recovery review.
+3. With a disposable workspace, register a passkey, create a fictional project, make a Blob backup, sign out, sign in and load it. Verify another passkey sees a separate empty workspace. The browser test exercises this flow against memory, not Azure.
+4. To pause cloud access, remove the production `KOLEK_ORIGIN` setting and redeploy. Keep the accounts and state intact. Use a private download or the last saved Blob backup to recover data. Point-in-time recovery of Cosmos and Azure Blob undelete require an authorized operator and a separate recovery review.

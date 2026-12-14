@@ -1,44 +1,31 @@
-import { Cloud, CloudDownload, CloudUpload, KeyRound } from "lucide-react";
 import { useState } from "react";
 import { type Catalog, catalog } from "../lib/catalog";
+import type { Remote, RequestCloud } from "../lib/session";
 
 type Agent = { id: string; name: string; scope: "read" | "write"; expires: number };
-type Remote = { data: Catalog | null; version: string | null; updatedAt: string | null };
-async function request(payload: Record<string, unknown>) {
-  const response = await fetch("/api/cloud/", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-    cache: "no-store",
-    credentials: "same-origin",
-  });
-  if (!response.headers.get("content-type")?.includes("application/json"))
-    throw new Error("Cloud storage is unavailable on this host.");
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.error ?? "Cloud request failed.");
-  return result;
-}
 
 export function CloudWorkspace({
-  data,
+  remote,
   pending,
+  request,
+  logout,
 }: {
-  data: Catalog;
+  remote: Remote;
   pending: (target: string, data: Catalog) => void;
+  request: RequestCloud;
+  logout: () => void;
 }) {
-  const [remote, setRemote] = useState<Remote | null>(null);
-  const [invite, setInvite] = useState("");
   const [agents, setAgents] = useState<Agent[] | null>(null);
   const [token, setToken] = useState("");
   const [label, setLabel] = useState("");
   const [write, setWrite] = useState(false);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
-  const [confirm, setConfirm] = useState<"write" | "backup" | null>(null);
+  const [confirm, setConfirm] = useState(false);
   async function perform(task: () => Promise<void>) {
     setStatus("");
     setBusy(true);
-    setConfirm(null);
+    setConfirm(false);
     try {
       await task();
     } catch (err) {
@@ -47,25 +34,6 @@ export function CloudWorkspace({
       setBusy(false);
     }
   }
-  async function load() {
-    const result = await request({ op: "read" });
-    setRemote({ ...result, data: result.data ? catalog.parse(result.data) : null });
-  }
-  async function authenticate(mode: "register" | "login") {
-    const { startAuthentication, startRegistration } = await import("@simplewebauthn/browser");
-    const { options } = await request({
-      op: "begin",
-      mode,
-      invite: mode === "register" ? invite.trim() || undefined : undefined,
-    });
-    const response =
-      mode === "register"
-        ? await startRegistration({ optionsJSON: options })
-        : await startAuthentication({ optionsJSON: options });
-    await request({ op: "finish", response });
-    setInvite("");
-    await load();
-  }
   async function manageAgent(payload: Record<string, unknown>) {
     const result = await request(payload);
     setAgents(result.agents);
@@ -73,78 +41,42 @@ export function CloudWorkspace({
     setLabel("");
     setWrite(false);
   }
-  async function save() {
-    if (!remote || !confirm) return;
-    if (confirm === "backup") {
-      await request({ op: "backup", version: remote.version });
-      setStatus("The saved cloud copy is backed up.");
-    } else {
-      const result = await request({ op: "write", version: remote.version, data });
-      setRemote({ ...result, data });
-      setStatus("Workspace saved to the cloud.");
-    }
-  }
+
   return (
-    <details className="cloud">
-      <summary>
-        <Cloud />
-        Cloud workspace
-      </summary>
+    <div className="cloud">
       <fieldset disabled={busy}>
         {confirm ? (
           <>
-            <p>
-              {confirm === "backup"
-                ? "Back up the last cloud save to private Blob Storage? This replaces your previous backup."
-                : "Save all local projects and notes to your cloud workspace? This replaces the last cloud save."}
-            </p>
+            <p>Replace your previous private backup with the latest saved workspace?</p>
             <div className="inline">
-              <button type="button" className="button" onClick={() => setConfirm(null)}>
+              <button type="button" className="button" onClick={() => setConfirm(false)}>
                 Cancel
               </button>
-              <button type="button" className="button primary" onClick={() => perform(save)}>
-                Confirm {confirm === "backup" ? "backup" : "save"}
+              <button
+                type="button"
+                className="button primary"
+                onClick={() =>
+                  perform(async () => {
+                    await request({ op: "backup", version: remote.version });
+                    setStatus("The saved cloud copy is backed up.");
+                  })
+                }
+              >
+                Confirm backup
               </button>
             </div>
           </>
-        ) : remote ? (
+        ) : (
           <>
-            <p>
-              {remote.updatedAt
-                ? `${remote.data?.projects.length} projects in the cloud. Saved ${new Date(remote.updatedAt).toLocaleString()}.`
-                : "Your cloud workspace is empty."}{" "}
-              Local edits stay on this device until saved.
-            </p>
-            {data.sample && remote.data && !remote.data.sample && (
-              <p>Load the cloud copy to replace the examples in this browser.</p>
-            )}
             <div className="inline">
-              {!(data.sample && remote.data && !remote.data.sample) && (
-                <button className="button" type="button" onClick={() => setConfirm("write")}>
-                  <CloudUpload />
-                  Save to cloud
-                </button>
-              )}
-              {remote.data && (
-                <button
-                  className="button"
-                  type="button"
-                  onClick={() => pending("your last cloud save", remote.data as Catalog)}
-                >
-                  <CloudDownload />
-                  Load cloud copy
-                </button>
-              )}
-            </div>
-            <div className="inline">
-              {remote.data && (
-                <button className="button" type="button" onClick={() => setConfirm("backup")}>
-                  Back up cloud copy
+              {remote.version && (
+                <button className="button" type="button" onClick={() => setConfirm(true)}>
+                  Back up to cloud
                 </button>
               )}
               <button
-                type="button"
                 className="button"
+                type="button"
                 onClick={() =>
                   perform(async () => {
                     const result = await request({ op: "restore" });
@@ -154,19 +86,13 @@ export function CloudWorkspace({
               >
                 Load backup
               </button>
-              <button type="button" className="button" onClick={() => perform(load)}>
-                Refresh
-              </button>
               <button
-                type="button"
                 className="button"
+                type="button"
                 onClick={() =>
                   perform(async () => {
                     await request({ op: "logout" });
-                    setRemote(null);
-                    setAgents(null);
-                    setToken("");
-                    setStatus("Signed out. Your local copy remains on this device.");
+                    logout();
                   })
                 }
               >
@@ -193,7 +119,7 @@ export function CloudWorkspace({
                     MCP endpoint
                     <input
                       readOnly
-                      value={window.location.origin + "/api/mcp/"}
+                      value={`${window.location.origin}/api/mcp/`}
                       onFocus={(e) => e.target.select()}
                     />
                   </label>
@@ -270,7 +196,7 @@ export function CloudWorkspace({
                           checked={write}
                           onChange={(e) => setWrite(e.target.checked)}
                         />
-                        Allow project, app and entry edits
+                        Allow edits and suggestion completion
                       </label>
                       <button
                         className="button"
@@ -294,50 +220,9 @@ export function CloudWorkspace({
               )}
             </div>
           </>
-        ) : (
-          <>
-            <p>
-              Use your passkey or reopen an existing session. Nothing uploads until you choose Save
-              to cloud.
-            </p>
-            <div className="inline">
-              <button
-                className="button"
-                type="button"
-                onClick={() => perform(() => authenticate("login"))}
-              >
-                <KeyRound />
-                Sign in
-              </button>
-              <button className="button" type="button" onClick={() => perform(load)}>
-                Resume session
-              </button>
-            </div>
-            <p>
-              Each new passkey creates a separate workspace tied to this site. Keep a local backup
-              before changing domains.
-            </p>
-            <label data-uier-decorative="">
-              Invitation code (if required)
-              <input
-                autoComplete="one-time-code"
-                type="password"
-                maxLength={64}
-                value={invite}
-                onChange={(event) => setInvite(event.target.value)}
-              />
-            </label>
-            <button
-              type="button"
-              className="button"
-              onClick={() => perform(() => authenticate("register"))}
-            >
-              Create passkey
-            </button>
-          </>
         )}
         <small role="status">{busy ? "Connecting…" : status}</small>
       </fieldset>
-    </details>
+    </div>
   );
 }

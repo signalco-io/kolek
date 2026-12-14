@@ -9,10 +9,14 @@ import {
   context,
   covers,
   type Entry,
+  evidence,
+  favicon,
   id,
   name,
   type Project,
   safe,
+  screenshot,
+  suggestionKey,
   tool,
 } from "../src/lib/catalog.ts";
 import { authenticate } from "./agents.ts";
@@ -68,7 +72,7 @@ function insertApp(p: Project, data: z.infer<typeof app>, updatedAt: string) {
 }
 
 function tools(store: Store, owner: string, write: boolean) {
-  const server = new McpServer({ name: "kolek", version: "0.2.0" }, { instructions: notes });
+  const server = new McpServer({ name: "kolek", version: "0.3.0" }, { instructions: notes });
   async function read() {
     const current = await store.read(owner, "catalog");
     const data: Catalog = current
@@ -118,7 +122,12 @@ function tools(store: Store, owner: string, write: boolean) {
     async ({ projectId }) =>
       safely(async () => {
         const { data, version } = await read();
-        return { version, project: context(byId(data.projects, projectId, "Project")) };
+        const p = byId(data.projects, projectId, "Project");
+        return {
+          version,
+          project: context(p),
+          artwork: { favicon: !!p.favicon, screenshot: !!p.screenshot },
+        };
       }),
   );
   if (!write) return server;
@@ -140,7 +149,7 @@ function tools(store: Store, owner: string, write: boolean) {
         inputSchema: validator,
         annotations: {
           readOnlyHint: false,
-          destructiveHint: key.startsWith("update"),
+          destructiveHint: key.startsWith("update") || key === "set_project_artwork",
           idempotentHint: false,
           openWorldHint: false,
         },
@@ -210,6 +219,36 @@ function tools(store: Store, owner: string, write: boolean) {
     },
     (data, { projectId, name, description, cover }, now) => {
       patch<Project>(byId(data.projects, projectId, "Project"), { name, description, cover }, now);
+      return { projectId };
+    },
+  );
+  change(
+    "complete_suggestion",
+    "Close one open suggestion only after completing and validating the work. Supply its exact key, what changed and the checks that passed.",
+    { ...project, key: suggestionKey, summary: evidence, verification: evidence },
+    (data, { projectId, key, summary, verification }, now) => {
+      const p = byId(data.projects, projectId, "Project");
+      if (!context(p).suggestions.some((s) => s.key === key)) throw missing("Open suggestion");
+      p.completed ??= [];
+      p.completed.push({ key, summary, verification, completedAt: now });
+      return { projectId, key };
+    },
+  );
+  change(
+    "set_project_artwork",
+    "Set a project favicon (64×64, 4 KiB) and/or app screenshot cover (960×420, 32 KiB). Supply base64 WebP without metadata or a URL prefix, or null to reset. Review for private information first.",
+    {
+      ...project,
+      favicon: favicon.nullable().optional(),
+      screenshot: screenshot.nullable().optional(),
+    },
+    (data, { projectId, favicon, screenshot }, now) => {
+      const p = byId(data.projects, projectId, "Project");
+      if (favicon === undefined && screenshot === undefined)
+        throw new Problem(400, "Supply artwork.");
+      if (favicon !== undefined) p.favicon = favicon ?? undefined;
+      if (screenshot !== undefined) p.screenshot = screenshot ?? undefined;
+      p.updatedAt = now;
       return { projectId };
     },
   );

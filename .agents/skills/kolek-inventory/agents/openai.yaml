@@ -1,0 +1,3 @@
+interface:
+  display_name: "Kolek Inventory"
+  short_description: "Scan repositories and refresh Kolek app inventories"

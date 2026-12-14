@@ -14,7 +14,7 @@
     "build": "next build",
     "start": "sirv out --port 4051 --host 127.0.0.1",
     "brand": "node scripts/artwork.mjs",
-    "lint": "biome check src scripts api server infra/src infra/tests infra/configure-host.mjs infra/invite.mjs tests playwright.config.ts next.config.ts",
+    "lint": "biome check .agents/skills src scripts api server infra/src infra/tests infra/configure-host.mjs infra/invite.mjs tests playwright.config.ts next.config.ts",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "node --test tests/*.test.ts",
     "test:e2e": "playwright test"
@@ -33,6 +33,7 @@
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "semver": "7.7.4",
+    "simple-icons": "16.41.0",
     "zod": "4.6.7"
   },
   "devDependencies": {
@@ -44,6 +45,7 @@
     "@types/semver": "7.7.1",
     "sharp": "0.35.6",
     "sirv-cli": "3.0.1",
-    "typescript": "7.0.2"
+    "typescript": "7.0.2",
+    "yaml": "2.9.1"
   }
 }

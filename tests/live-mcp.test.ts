@@ -80,7 +80,7 @@ test("versioned edits through the SDK preserve ignored decisions and reject inva
   const token = await issue("write");
   const { client, call } = await connect(token);
   t.after(() => client.close());
-  assert.equal((await client.listTools()).tools.length, 8);
+  assert.equal((await client.listTools()).tools.length, 10);
   const get = () => call("get_project", { projectId: p.id });
   const initial = await get();
   assert.equal(
@@ -150,4 +150,88 @@ test("draft access is limited to the configured invitation until claim", async (
   await assert.rejects(authenticate(store, seed, policy.replace(/^\d+/, String(Date.now() - 1))));
   await store.create({ id: "invitation", ownerId: hash });
   await assert.rejects(authenticate(store, seed, policy));
+});
+
+test("only current open suggestions can be completed and require evidence", async (t) => {
+  const { connect, owner, issue, store } = fixture();
+  const data = structuredClone(sample);
+  const p = data.projects[0];
+  const [open, ignored] = suggestions(p);
+  p.ignored.push(ignored.key);
+  await store.create({ ownerId: owner, id: "catalog", data });
+  const { client, call } = await connect(await issue("write"));
+  t.after(() => client.close());
+  const read = () => call("get_project", { projectId: p.id });
+  const { version } = await read();
+  const args = {
+    projectId: p.id,
+    key: open.key,
+    version,
+    summary: "Cached the feed",
+    verification: "Ran page tests and compared repeat reads",
+  };
+  for (const patch of [
+    { key: ignored.key },
+    { key: "missing/fake" },
+    { version: "stale" },
+    { verification: "" },
+    { summary: "password: sample" },
+    { projectId: data.projects[1].id },
+  ]) {
+    await call("complete_suggestion", { ...args, ...patch }, true);
+  }
+  const done = await call("complete_suggestion", args);
+  assert.equal(done.key, open.key);
+  assert.deepEqual((await read()).project.suggestions, []);
+  await call("complete_suggestion", { ...args, version: done.version }, true);
+  const stored = await store.read(owner, "catalog");
+  assert(stored);
+  const saved = (stored.data as typeof data).projects[0];
+  assert.deepEqual(saved.completed, [
+    {
+      key: open.key,
+      summary: args.summary,
+      verification: args.verification,
+      completedAt: done.updatedAt,
+    },
+  ]);
+  assert.deepEqual(saved.ignored, [ignored.key]);
+  const { agentSnapshot, catalog } = await import("../src/lib/catalog.ts");
+  const copy = catalog.parse(stored.data);
+  copy.projects[0].apps[0].stack = [];
+  assert.equal(suggestions(copy.projects[0])[0].completed?.summary, args.summary);
+  assert(!JSON.stringify(agentSnapshot(copy)).includes(args.summary));
+  assert(!JSON.stringify(agentSnapshot(copy)).includes(open.key));
+});
+test("artwork is bounded, revocable and excluded from agent context", async (t) => {
+  const { connect, owner, issue, store } = fixture();
+  const { client, call } = await connect(await issue("write"));
+  t.after(() => client.close());
+  const p = await call("create_project", { name: "Portfolio", version: "empty", description: "" });
+  const { default: sharp } = await import("sharp");
+  const image = async (width: number) =>
+    (
+      await sharp({ create: { width, height: 48, channels: 4, background: "#ff550080" } })
+        .webp()
+        .toBuffer()
+    ).toString("base64");
+  const icon = await image(48);
+  const cover = await image(600);
+  const base = { projectId: p.projectId, version: p.version };
+  for (const favicon of ["https://example.test", "<svg>", cover, "A".repeat(9000)]) {
+    await call("set_project_artwork", { ...base, favicon }, true);
+  }
+  const saved = await call("set_project_artwork", { ...base, favicon: icon, screenshot: cover });
+  const read = await call("get_project", { projectId: p.projectId });
+  assert.deepEqual(read.artwork, { favicon: true, screenshot: true });
+  assert(!JSON.stringify(read).includes(icon));
+  assert(!JSON.stringify(read).includes(cover));
+  const stored = await store.read(owner, "catalog");
+  assert(stored);
+  assert.equal((stored.data as typeof sample).projects[0].screenshot, cover);
+  await call("set_project_artwork", { ...base, version: saved.version, screenshot: null });
+  assert.deepEqual((await call("get_project", { projectId: p.projectId })).artwork, {
+    favicon: true,
+    screenshot: false,
+  });
 });
