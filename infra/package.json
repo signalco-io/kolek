@@ -1,0 +1,19 @@
+{
+  "name":"@kolek/infra",
+  "private":true,
+  "license":"AGPL-3.0-only",
+  "type":"module",
+  "main":"dist/index.js",
+  "packageManager":"pnpm@11.29.0",
+  "engines":{"node":"26.x"},
+  "scripts":{
+    "build":"tsc --project tsconfig.json",
+    "test":"pnpm build && node --test tests/*.test.mjs",
+    "preview":"pnpm build && pulumi preview --stack production --diff --non-interactive"
+  },
+  "dependencies":{
+    "@pulumi/azure-native":"3.32.0",
+    "@pulumi/pulumi":"3.279.0"
+  },
+  "devDependencies":{"@types/node":"26.6.12","typescript":"7.0.2"}
+}

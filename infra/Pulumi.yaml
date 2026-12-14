@@ -1,0 +1,7 @@
+name: kolek
+description: Private storage and workload identity for Kolek
+runtime:
+  name: nodejs
+  options:
+    packagemanager: pnpm
+    typescript: false

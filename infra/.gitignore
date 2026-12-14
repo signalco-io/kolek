@@ -1,0 +1,4 @@
+dist/
+.pulumi/
+Pulumi.*.yaml
+*.plan

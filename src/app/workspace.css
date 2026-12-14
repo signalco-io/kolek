@@ -830,3 +830,30 @@ fieldset {
 input[hidden] {
   display: none;
 }
+
+.cloud {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px;
+}
+.cloud summary {
+  font-weight: 550;
+  cursor: pointer;
+}
+.cloud summary svg {
+  margin: 0 6px;
+}
+.cloud fieldset {
+  margin-top: 12px;
+  display: grid;
+  gap: 12px;
+}
+.cloud .inline {
+  flex-wrap: wrap;
+}
+.cloud small:empty {
+  display: none;
+}
+.cloud button:disabled {
+  opacity: 0.6;
+}

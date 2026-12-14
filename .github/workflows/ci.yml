@@ -14,11 +14,12 @@ concurrency:
 
 jobs:
   checks:
-    name: Verify static site and local MCP
+    name: Verify app, cloud API, MCP and infrastructure
     runs-on: ubuntu-latest
     timeout-minutes: 12
     env:
       NEXT_TELEMETRY_DISABLED: "1"
+      NEXT_PUBLIC_KOLEK_CLOUD: "enabled"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -29,6 +30,8 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - run: pnpm -C infra install --frozen-lockfile
+      - run: pnpm -C infra test
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test

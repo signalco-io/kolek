@@ -38,7 +38,7 @@ const project = z
     pinned: z.boolean(),
     apps: z.array(app),
     entries: z.array(entry),
-    ignored: z.array(z.string().max(250)),
+    ignored: z.array(safe(128).pipe(z.string().regex(/^[\w-]{1,60}\/[\w-]{1,60}$/))),
   })
   .refine(
     (p) => p.entries.every((e) => !e.appId || p.apps.some((a) => a.id === e.appId)),
