@@ -8,7 +8,7 @@ import { memory } from "./memory.ts";
 const origin = "https://example.test";
 function fixture() {
   const state = memory();
-  const request = (body: unknown, token = "", site = origin, register = true) =>
+  const request = (body: unknown, token = "", site = origin, register = "enabled") =>
     cloud(
       new Request(`${origin}/api/cloud/`, {
         method: "POST",
@@ -32,7 +32,7 @@ function fixture() {
 }
 test("wrong origin, expired sessions, disabled registration and missing auth fail closed", async () => {
   const { request, session, docs } = fixture();
-  assert.equal((await request({ op: "begin", mode: "register" }, "", origin, false)).status, 403);
+  assert.equal((await request({ op: "begin", mode: "register" }, "", origin, "")).status, 403);
   assert.equal(
     (await request({ op: "begin", mode: "login" }, "", "https://other.example")).status,
     403,
@@ -84,5 +84,29 @@ test("a failed assertion consumes its challenge", async () => {
   const token = setCookie.split(";")[0].split("=")[1];
   assert.equal(docs.size, 1);
   assert.equal((await request({ op: "finish", response: { id: "fake" } }, token)).status, 401);
+  assert.equal(docs.size, 0);
+});
+test("invite-only enrollment checks expiry and revocation without storing the code", async () => {
+  const { request, docs } = fixture();
+  const invite = random();
+  const registration = { op: "begin", mode: "register", invite };
+  const entry = (ms: number) => `${Date.now() + ms}.${digest(invite)}`;
+  const policy = `${entry(-5000)},${entry(60000)}`;
+  for (const configured of ["invalid", entry(-1000), `${Date.now() + 10000}.${digest("wrong")}`]) {
+    assert.equal((await request(registration, "", origin, configured)).status, 403);
+  }
+  assert.equal(
+    (await request({ ...registration, invite: undefined }, "", origin, policy)).status,
+    403,
+  );
+  assert.equal(docs.size, 0);
+  const started = await request(registration, "", origin, policy);
+  assert.equal(started.status, 200);
+  assert.equal(JSON.stringify([...docs.values()]).includes(invite), false);
+  const token = started.headers.get("set-cookie")?.split(";")[0].split("=")[1];
+  assert.equal(
+    (await request({ op: "finish", response: { id: "fake" } }, token, origin, "")).status,
+    403,
+  );
   assert.equal(docs.size, 0);
 });

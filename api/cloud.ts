@@ -8,7 +8,7 @@ export default {
       request,
       production ? process.env.KOLEK_ORIGIN : undefined,
       productionStore,
-      process.env.KOLEK_ENROLLMENT === "enabled",
+      process.env.KOLEK_ENROLLMENT,
     );
   },
 };

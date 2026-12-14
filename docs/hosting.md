@@ -28,7 +28,7 @@ The server uses [Vercel OIDC](https://vercel.com/docs/oidc/azure) and a producti
 - Save explicitly to replace the current cloud copy. Load or restore explicitly to replace the browser copy. Another tab or device can cause a version conflict. Back up browser edits, refresh the cloud state, review and retry. There is no automatic conflict merge.
 - Keep cloud requests under 1 MiB. The user-managed Blob backup preserves pins and ignored decisions. Azure soft delete and continuous restore use seven-day retention. Treat backup files as private. Never store secrets.
 - Passkeys are tied to the host. A domain change or lost passkey may require a new workspace. Keep a local backup. No email recovery, account linking or public directory exists.
-- Registration is operator-controlled. Review enrollment, request limits, recovery and data deletion policy before opening registration to a wider audience.
+- Registration is closed by default. Operators can [issue a single-use invitation](../infra/README.md#create-a-private-workspace) without opening public enrollment. Review enrollment, request limits, recovery and data deletion policy before opening registration to a wider audience.
 
 ## Rollback
 
