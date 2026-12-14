@@ -124,6 +124,7 @@ small {
 .logo img {
   display: block;
   width: 30px;
+  height: auto;
 }
 .spread,
 .inline,

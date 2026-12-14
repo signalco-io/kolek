@@ -1,7 +1,7 @@
 <p align="center"><img width="66" src="public/brand/mark.svg" alt="" /></p>
 <h1 align="center">Kolek</h1>
 <p align="center">An open-source software inventory for people and AI agents.</p>
-<p align="center"><a href="docs/mcp.md">Use with MCP</a> · <a href="docs/hosting.md">Self-host</a> · <a href="docs/brand.md">Brand guide</a></p>
+<p align="center"><a href="https://kolek-seven.vercel.app/">Open Kolek</a> · <a href="docs/mcp.md">Use with MCP</a> · <a href="docs/hosting.md">Self-host</a> · <a href="https://kolek-seven.vercel.app/brand/">Brand guide</a></p>
 
 ![Kolek showing six example projects with their apps, technologies and suggested improvements](docs/projects.webp)
 
