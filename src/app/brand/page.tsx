@@ -1,5 +1,6 @@
 import { ArrowLeft, Download } from "lucide-react";
 import type { Metadata } from "next";
+import { Feedback } from "../../components/feedback";
 import { Logo, Scenery } from "../../components/identity";
 import { covers } from "../../lib/catalog";
 import "./brand.css";
@@ -18,10 +19,13 @@ export default function Brand() {
     <main className="brand-page">
       <div className="spread">
         <Logo />
-        <a className="button" href="/">
-          <ArrowLeft />
-          Projects
-        </a>
+        <div className="inline">
+          <Feedback />
+          <a className="button" href="/">
+            <ArrowLeft />
+            Projects
+          </a>
+        </div>
       </div>
       <h1>Brand guide</h1>
       <p>
