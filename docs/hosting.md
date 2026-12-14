@@ -1,24 +1,35 @@
-# Hosting and architecture
+# Hosting and data
 
-## Deploy
+## Static app
 
-Kolek builds one Next.js App Router application with React, TypeScript and local fonts. Run `pnpm install --frozen-lockfile` and `pnpm build` on Node.js 26. Serve only the generated `out/` directory on an HTTPS static host. Preserve directory index files for `/` and `/brand/`. Use localhost for local development.
+Run Node.js 26 with pnpm 11.29.0, install the locked dependencies and run `pnpm build`. Any HTTPS static host can serve `out/` with directory index files. The home page and brand guide use local assets. A clean checkout needs no environment variables.
 
-The Signalco Vercel project uses the repository root, the Other preset and [vercel.json](../vercel.json). The Git integration builds main for production and can build previews from branches. GitHub Actions validates changes independently. The checks use read-only repository access and require no project secrets. Vercel can publish before GitHub checks finish.
+The Signalco Vercel project uses the repository root, the Other preset and [vercel.json](../vercel.json). Git integration builds main for production. The static export and [Vercel Node function](https://vercel.com/docs/functions/runtimes/node-js) in `api/cloud.ts` deploy together. The function runs in Dublin only on requests. GitHub Actions runs tests independently. Builds and traffic can incur charges.
 
-There is no always-on process, server function, managed database, scheduler, telemetry client or paid model call in the app. Builds, asset traffic and hosting plan charges still depend on the provider. No domain is required.
+## Optional cloud workspace
 
-To roll back the site, promote a previously verified production deployment in Vercel or revert the change in Git. Verify the home page, brand guide and a local edit after deployment. A deployment rollback does not revert browser data. Back up before changing origins or migrating data formats.
+The [Pulumi project](../infra/README.md) creates the Azure data services in West Europe. Sign-in is available only in the configured production deployment. Keep preview and development disconnected. No custom domain or DNS is provisioned.
 
-## Boundaries
+| Component | Responsibility |
+| --- | --- |
+| Browser | Local edits and private backups. Nothing uploads automatically. |
+| Vercel function | Same-origin JSON requests, passkey verification, session checks, validation and storage calls. |
+| Cosmos DB for NoSQL | One current catalog per workspace with conditional writes. Public passkey material, short-lived challenges and session records have separate document IDs. |
+| Blob Storage | One explicitly saved backup per workspace, held privately in Standard LRS storage. Restoring asks before replacing local data. |
+| Local MCP process | Reads a selected AI snapshot from disk. Cloud sessions, passkey records and ignored suggestions never enter that snapshot. |
 
-- The static bundle includes only [fictional examples](../src/lib/sample.ts). Never put real inventory in source files or build variables.
-- [The catalog](../src/lib/catalog.ts) defines the versioned schema, technology matching, ignored keys and export projection. Version rules require concrete semantic versions. Missing or invalid versions yield no match. Absence of suggestions says nothing about security.
-- User changes are stored in localStorage. A stale tab refuses to overwrite a changed workspace. Reload it to pick up saved changes. Local storage has browser-specific limits and no server recovery.
-- The [MCP adapter](../scripts/mcp.ts) reads an explicit, reviewed snapshot on demand. It is separate from the website.
+The server uses [Vercel OIDC](https://vercel.com/docs/oidc/azure) and a production-only Azure managed identity. Data access is scoped to the workspace and backup containers. Cosmos account keys, Blob shared keys and public Blob reads are disabled. The browser never receives an Azure token or signed Blob link.
 
-## Future shared workspace
+[Serverless Cosmos](https://learn.microsoft.com/en-us/azure/cosmos-db/serverless) has no provisioned throughput. Reads use the partition key and ID. [Consistent indexing with all user paths excluded](https://learn.microsoft.com/en-us/azure/documentdb/documentdb-indexing-policies) allows expired authentication records to be cleaned up. Storage, requests, retention and network transfer can still cost money. There are no scheduled syncs or standing workers.
 
-When shared reads and writes are needed, keep one application and move the catalog behind authenticated, workspace-scoped capabilities used by both the UI and MCP. Evaluate a scale-to-zero Postgres database with migrations and an owner boundary before introducing continuous sync. Preserve source, observation time and edit time separately.
+## Access and limits
 
-For cross-project advisories, store versioned rules and evaluate them against observed apps when data or rules change. Keep decisions scoped to the rule revision and app. Apply the same exclusions to UI, searches and agent results. Distinguish incomplete inventory from known unaffected apps. A new advisory source needs attribution, freshness and review before automated action.
+- Each new discoverable passkey creates an independent personal workspace. The server verifies origin, relying party and user verification. Challenges expire in three minutes and are consumed once. An eight-hour HTTP-only secure session cookie is separate from project data. Sign out after use.
+- Save explicitly to replace the current cloud copy. Load or restore explicitly to replace the browser copy. Another tab or device can cause a version conflict. Back up browser edits, refresh the cloud state, review and retry. There is no automatic conflict merge.
+- Keep cloud requests under 1 MiB. The user-managed Blob backup preserves pins and ignored decisions. Azure soft delete and continuous restore use seven-day retention. Treat backup files as private. Never store secrets.
+- Passkeys are tied to the host. A domain change or lost passkey may require a new workspace. Keep a local backup. No email recovery, account linking or public directory exists.
+- Registration is operator-controlled. Review enrollment, request limits, recovery and data deletion policy before opening registration to a wider audience.
+
+## Rollback
+
+Return Vercel to a previously verified deployment without destroying the Pulumi stack. Browser data is private to the origin and will not be rolled back. Verify the home page and brand guide, a browser-local edit and the expected unauthenticated API response. Never restore cloud data as a side effect of a code rollback.

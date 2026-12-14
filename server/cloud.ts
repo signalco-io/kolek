@@ -1,0 +1,219 @@
+import {
+  type AuthenticationResponseJSON,
+  generateAuthenticationOptions,
+  generateRegistrationOptions,
+  type RegistrationResponseJSON,
+  verifyAuthenticationResponse,
+  verifyRegistrationResponse,
+} from "@simplewebauthn/server";
+import { z } from "zod";
+import { catalog } from "../src/lib/catalog.ts";
+import { digest, Problem, random, type Store } from "./store.ts";
+
+const json = (value: unknown, status = 200, cookie?: string) =>
+  Response.json(value, {
+    status,
+    headers: {
+      "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff",
+      ...(cookie ? { "Set-Cookie": cookie } : {}),
+    },
+  });
+const cookieName = "__Host-kolek";
+const cookie = (secret: string, seconds: number) =>
+  `${cookieName}=${secret}; Max-Age=${seconds}; Secure; HttpOnly; SameSite=Strict; Path=/`;
+const ttl = 8 * 3600;
+const unauthorized = () => new Problem(401, "Sign in with your workspace passkey.");
+const bad = () =>
+  new Problem(400, "Invalid request. Check the workspace for credentials or unsupported values.");
+const version = z.string().min(1).max(128);
+const action = z.discriminatedUnion("op", [
+  z.object({ op: z.literal("begin"), mode: z.enum(["register", "login"]) }),
+  z.object({
+    op: z.literal("finish"),
+    response: z.object({ id: z.string().regex(/^[A-Za-z0-9_-]{1,2048}$/) }).passthrough(),
+  }),
+  z.object({ op: z.literal("read") }),
+  z.object({ op: z.literal("logout") }),
+  z.object({ op: z.literal("write"), version: version.nullable(), data: catalog }),
+  z.object({ op: z.literal("backup"), version }),
+  z.object({ op: z.literal("restore") }),
+]);
+
+async function verified<T>(work: () => Promise<T>) {
+  try {
+    return await work();
+  } catch {
+    throw unauthorized();
+  }
+}
+export async function cloud(
+  request: Request,
+  origin: string | undefined,
+  connect: () => Store,
+  enrollment: boolean,
+) {
+  try {
+    if (!origin) return json({ error: "Cloud storage is not configured." }, 503);
+    if (request.method !== "POST") return json({ error: "POST required." }, 405);
+    if (request.headers.get("origin") !== origin || new URL(request.url).origin !== origin)
+      return json({ error: "Invalid origin." }, 403);
+    if (request.headers.get("content-type")?.split(";")[0] !== "application/json") throw bad();
+    const text = await request.text();
+    if (Buffer.byteLength(text) > 1024 * 1024)
+      throw new Problem(413, "Cloud workspaces can be up to 1 MB.");
+    const body = action.safeParse(
+      await Promise.resolve()
+        .then(() => JSON.parse(text))
+        .catch(() => null),
+    );
+    if (!body.success) throw bad();
+    const cmd = body.data;
+    const store = connect();
+    const secret = request.headers
+      .get("cookie")
+      ?.split(/;\s*/)
+      .find((c) => c.startsWith(`${cookieName}=`))
+      ?.slice(cookieName.length + 1);
+    const rpID = new URL(origin).hostname;
+    if (cmd.op === "begin") {
+      if (cmd.mode === "register" && !enrollment)
+        throw new Problem(403, "New cloud workspaces are disabled.");
+      const token = random();
+      const options =
+        cmd.mode === "register"
+          ? await generateRegistrationOptions({
+              rpName: "Kolek",
+              rpID,
+              userName: `Workspace ${random().slice(0, 8)}`,
+              authenticatorSelection: { residentKey: "required", userVerification: "required" },
+            })
+          : await generateAuthenticationOptions({ rpID, userVerification: "required" });
+      await store.create({
+        id: "challenge",
+        ownerId: digest(token),
+        mode: cmd.mode,
+        challenge: options.challenge,
+        ttl: 180,
+        expires: Date.now() + 180000,
+      });
+      return json({ options }, 200, cookie(token, 180));
+    }
+    if (!secret || !/^[-_A-Za-z0-9]{43}$/.test(secret)) throw unauthorized();
+    const key = digest(secret);
+    if (cmd.op === "finish") {
+      const challenge = await store.read(key, "challenge");
+      if (
+        !challenge ||
+        typeof challenge.challenge !== "string" ||
+        Number(challenge.expires) <= Date.now()
+      )
+        throw unauthorized();
+      await store.remove(challenge);
+      const ownerId = digest(cmd.response.id);
+      const expected = {
+        expectedChallenge: challenge.challenge,
+        expectedOrigin: origin,
+        expectedRPID: rpID,
+        requireUserVerification: true,
+      };
+      if (challenge.mode === "register" && enrollment) {
+        const result = await verified(() =>
+          verifyRegistrationResponse({
+            ...expected,
+            response: cmd.response as unknown as RegistrationResponseJSON,
+          }),
+        );
+        if (!result.verified || result.registrationInfo.credential.id !== cmd.response.id)
+          throw unauthorized();
+        const { credential } = result.registrationInfo;
+        await store.create({
+          id: "key",
+          ownerId,
+          publicKey: Buffer.from(credential.publicKey).toString("base64url"),
+          counter: credential.counter,
+        });
+      } else if (challenge.mode === "login") {
+        const auth = await store.read(ownerId, "key");
+        if (!auth || typeof auth.publicKey !== "string" || typeof auth.counter !== "number")
+          throw unauthorized();
+        const credential = {
+          id: cmd.response.id,
+          publicKey: new Uint8Array(Buffer.from(auth.publicKey, "base64url")),
+          counter: auth.counter,
+        };
+        const result = await verified(() =>
+          verifyAuthenticationResponse({
+            ...expected,
+            credential,
+            response: cmd.response as unknown as AuthenticationResponseJSON,
+          }),
+        );
+        if (!result.verified) throw unauthorized();
+        await store.replace(
+          {
+            id: "key",
+            ownerId,
+            publicKey: auth.publicKey,
+            counter: result.authenticationInfo.newCounter,
+          },
+          auth._etag,
+        );
+      } else throw unauthorized();
+      const token = random();
+      await store.create({
+        id: "session",
+        ownerId: digest(token),
+        workspace: ownerId,
+        ttl,
+        expires: Date.now() + ttl * 1000,
+      });
+      return json({ ok: true }, 200, cookie(token, ttl));
+    }
+    const session = await store.read(key, "session");
+    if (cmd.op === "logout") {
+      if (session) await store.remove(session);
+      return json({ ok: true }, 200, cookie("", 0));
+    }
+    if (
+      !session ||
+      typeof session.workspace !== "string" ||
+      !(Number(session.expires) > Date.now())
+    )
+      throw unauthorized();
+    const ownerId = session.workspace;
+    if (cmd.op === "restore") {
+      const data = await store.download(ownerId);
+      if (!data) throw new Problem(404, "No cloud backup exists yet.");
+      return json({ data });
+    }
+    if (cmd.op === "write") {
+      const record = {
+        ownerId,
+        id: "catalog",
+        data: cmd.data,
+        updatedAt: new Date().toISOString(),
+      };
+      const saved =
+        cmd.version === null
+          ? await store.create(record)
+          : await store.replace(record, cmd.version);
+      return json({ version: saved._etag, updatedAt: record.updatedAt });
+    }
+    const current = await store.read(ownerId, "catalog");
+    if (cmd.op === "backup") {
+      if (!current || current._etag !== cmd.version)
+        throw new Problem(409, "Reopen the latest version before backing up.");
+      await store.upload(ownerId, catalog.parse(current.data));
+      return json({ ok: true });
+    }
+    return json({
+      data: current ? catalog.parse(current.data) : null,
+      version: current?._etag ?? null,
+      updatedAt: current?.updatedAt ?? null,
+    });
+  } catch (error) {
+    if (error instanceof Problem) return json({ error: error.message }, error.status);
+    return json({ error: "Cloud storage is unavailable. Your local workspace is unchanged." }, 503);
+  }
+}

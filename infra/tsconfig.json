@@ -1,0 +1,16 @@
+{
+  "compilerOptions": {
+    "target":"esnext",
+    "lib":["ESNext"],
+    "types":["node"],
+    "module":"NodeNext",
+    "moduleResolution":"NodeNext",
+    "moduleDetection":"force",
+    "strict":true,
+    "noUncheckedIndexedAccess":true,
+    "skipLibCheck":true,
+    "rootDir":"src",
+    "outDir":"dist"
+  },
+  "include":["src/**/*.ts"]
+}

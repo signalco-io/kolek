@@ -2,6 +2,7 @@ import { ArrowUpRight, Download, Upload } from "lucide-react";
 import { useRef, useState } from "react";
 import { agentSnapshot, type Catalog, catalog } from "../lib/catalog";
 import { sample } from "../lib/sample";
+import { CloudWorkspace } from "./cloud";
 import { Dialog } from "./dialog";
 
 function download(data: Catalog, backup = false) {
@@ -60,10 +61,16 @@ export function Workspace({
       ) : (
         <>
           <p>
-            {data.sample ? "This workspace includes fictional examples. " : ""}Changes live in this
-            browser only. Clearing site data removes them. Keep credentials and sensitive data out
-            of Kolek.
+            {data.sample ? "This workspace includes fictional examples. " : ""}Edits are saved in
+            this browser. Clearing site data removes the local copy. Keep credentials and sensitive
+            data out of Kolek.
           </p>
+          {process.env.NEXT_PUBLIC_KOLEK_CLOUD === "enabled" && (
+            <CloudWorkspace
+              data={data}
+              pending={(target, value) => setPending({ target, value })}
+            />
+          )}
           <h3>AI context</h3>
           <p>
             Download all projects, notes and open suggestions. Review the file before sharing it

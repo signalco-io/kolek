@@ -1,0 +1,88 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { cloud } from "../server/cloud.ts";
+import { digest, random } from "../server/store.ts";
+import { sample } from "../src/lib/sample.ts";
+import { memory } from "./memory.ts";
+
+const origin = "https://example.test";
+function fixture() {
+  const state = memory();
+  const request = (body: unknown, token = "", site = origin, register = true) =>
+    cloud(
+      new Request(`${origin}/api/cloud/`, {
+        method: "POST",
+        headers: {
+          origin: site,
+          "content-type": "application/json",
+          cookie: `__Host-kolek=${token}`,
+        },
+        body: JSON.stringify(body),
+      }),
+      origin,
+      () => state.store,
+      register,
+    );
+  const session = async (owner: string, expires = Date.now() + 10000) => {
+    const token = random();
+    await state.store.create({ id: "session", ownerId: digest(token), workspace: owner, expires });
+    return token;
+  };
+  return { ...state, request, session };
+}
+test("wrong origin, expired sessions, disabled registration and missing auth fail closed", async () => {
+  const { request, session, docs } = fixture();
+  assert.equal((await request({ op: "begin", mode: "register" }, "", origin, false)).status, 403);
+  assert.equal(
+    (await request({ op: "begin", mode: "login" }, "", "https://other.example")).status,
+    403,
+  );
+  assert.equal(docs.size, 0);
+  assert.equal((await request({ op: "read" })).status, 401);
+  const expired = await session("owner", Date.now() - 1);
+  assert.equal((await request({ op: "read" }, expired)).status, 401);
+  assert.equal((await request({ op: "write", data: sample, version: null }, expired)).status, 401);
+});
+test("credentials and oversized data cannot reach the catalog", async () => {
+  const { request, session, docs } = fixture();
+  const token = await session("first");
+  const data = structuredClone(sample);
+  data.projects[0].entries[0].body = "password: dummy";
+  assert.equal((await request({ op: "write", version: null, data }, token)).status, 400);
+  assert.equal(
+    (await request({ op: "write", version: null, data: "x".repeat(1024 * 1024) }, token)).status,
+    413,
+  );
+  assert.equal(docs.size, 1);
+});
+test("cloud copies and Blob backups use the signed-in owner, with conditional writes and revocable sessions", async () => {
+  const { request, session, blobs } = fixture();
+  const first = await session("first");
+  const other = await session("second");
+  const create = { op: "write", version: null, data: sample };
+  const written = await request(create, first);
+  assert.equal(written.status, 200);
+  const { version } = await written.json();
+  assert.equal((await request(create, first)).status, 409);
+  const backup = { op: "backup", version };
+  assert.equal((await request(backup, first)).status, 200);
+  assert.equal((await request({ ...create, version }, first)).status, 200);
+  assert.equal((await request({ ...create, version }, first)).status, 409);
+  assert.equal((await request(backup, first)).status, 409);
+  assert.deepEqual(blobs.get("first"), sample);
+  assert.equal((await (await request({ op: "read", ownerId: "first" }, other)).json()).data, null);
+  assert.equal((await request({ op: "restore", ownerId: "first" }, other)).status, 404);
+  assert.deepEqual((await (await request({ op: "restore" }, first)).json()).data, sample);
+  await request({ op: "logout" }, first);
+  assert.equal((await request({ op: "read" }, first)).status, 401);
+});
+test("a failed assertion consumes its challenge", async () => {
+  const { request, docs } = fixture();
+  const result = await request({ op: "begin", mode: "login" });
+  const setCookie = result.headers.get("set-cookie") ?? "";
+  assert.match(setCookie, /Secure; HttpOnly; SameSite=Strict/);
+  const token = setCookie.split(";")[0].split("=")[1];
+  assert.equal(docs.size, 1);
+  assert.equal((await request({ op: "finish", response: { id: "fake" } }, token)).status, 401);
+  assert.equal(docs.size, 0);
+});
