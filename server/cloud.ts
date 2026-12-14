@@ -28,7 +28,11 @@ const bad = () =>
   new Problem(400, "Invalid request. Check the workspace for credentials or unsupported values.");
 const version = z.string().min(1).max(128);
 const action = z.discriminatedUnion("op", [
-  z.object({ op: z.literal("begin"), mode: z.enum(["register", "login"]) }),
+  z.object({
+    op: z.literal("begin"),
+    mode: z.enum(["register", "login"]),
+    invite: z.string().max(64).optional(),
+  }),
   z.object({
     op: z.literal("finish"),
     response: z.object({ id: z.string().regex(/^[A-Za-z0-9_-]{1,2048}$/) }).passthrough(),
@@ -39,6 +43,27 @@ const action = z.discriminatedUnion("op", [
   z.object({ op: z.literal("backup"), version }),
   z.object({ op: z.literal("restore") }),
 ]);
+
+const inviteError = () =>
+  new Problem(403, "Use a valid, unused invitation code to create a passkey.");
+
+// Only the expiry and hash reach deployment settings and challenge records.
+function checkInvite(policy: string | undefined, hash: unknown) {
+  if (policy === "enabled") return;
+  if (!policy) throw new Problem(403, "New cloud workspaces are disabled.");
+  if (typeof hash !== "string" || !/^[a-f0-9]{64}$/.test(hash)) throw inviteError();
+  for (const entry of policy.split(",")) {
+    const [expires, allowed, extra] = entry.trim().split(".");
+    if (
+      extra === undefined &&
+      allowed === hash &&
+      /^\d{13}$/.test(expires) &&
+      Number(expires) > Date.now()
+    )
+      return { hash, expires: Number(expires) };
+  }
+  throw inviteError();
+}
 
 async function verified<T>(work: () => Promise<T>) {
   try {
@@ -51,7 +76,7 @@ export async function cloud(
   request: Request,
   origin: string | undefined,
   connect: () => Store,
-  enrollment: boolean,
+  enrollment: string | undefined,
 ) {
   try {
     if (!origin) return json({ error: "Cloud storage is not configured." }, 503);
@@ -77,8 +102,11 @@ export async function cloud(
       ?.slice(cookieName.length + 1);
     const rpID = new URL(origin).hostname;
     if (cmd.op === "begin") {
-      if (cmd.mode === "register" && !enrollment)
-        throw new Problem(403, "New cloud workspaces are disabled.");
+      const invitation =
+        cmd.mode === "register"
+          ? checkInvite(enrollment, cmd.invite ? digest(cmd.invite) : undefined)
+          : undefined;
+      if (invitation && (await store.read(invitation.hash, "invitation"))) throw inviteError();
       const token = random();
       const options =
         cmd.mode === "register"
@@ -93,6 +121,7 @@ export async function cloud(
         id: "challenge",
         ownerId: digest(token),
         mode: cmd.mode,
+        ...(invitation ? { inviteHash: invitation.hash } : {}),
         challenge: options.challenge,
         ttl: 180,
         expires: Date.now() + 180000,
@@ -117,7 +146,8 @@ export async function cloud(
         expectedRPID: rpID,
         requireUserVerification: true,
       };
-      if (challenge.mode === "register" && enrollment) {
+      if (challenge.mode === "register") {
+        const invitation = checkInvite(enrollment, challenge.inviteHash);
         const result = await verified(() =>
           verifyRegistrationResponse({
             ...expected,
@@ -126,6 +156,21 @@ export async function cloud(
         );
         if (!result.verified || result.registrationInfo.credential.id !== cmd.response.id)
           throw unauthorized();
+        // Claim once after successful verification, even with concurrent challenges.
+        if (invitation) {
+          const remaining = Math.ceil((invitation.expires - Date.now()) / 1000);
+          if (remaining <= 0) throw inviteError();
+          try {
+            await store.create({
+              id: "invitation",
+              ownerId: invitation.hash,
+              ttl: remaining + 180,
+            });
+          } catch (error) {
+            if (error instanceof Problem && error.status === 409) throw inviteError();
+            throw error;
+          }
+        }
         const { credential } = result.registrationInfo;
         await store.create({
           id: "key",

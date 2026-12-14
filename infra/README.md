@@ -44,7 +44,15 @@ node infra/configure-host.mjs https://kolek-seven.vercel.app
 node infra/configure-host.mjs https://kolek-seven.vercel.app apply
 ```
 
-Verify the variable names on the project before deploying. Registration is closed by default. Setting `KOLEK_ENROLLMENT=enabled` in production allows **any visitor** to register an isolated workspace. Limit enrollment to an intended window or protect the deployment before opening it. Keep it disabled outside that window. Deploy again after changing settings. Existing users can still sign in with enrollment closed.
+Verify the variable names on the project before deploying. Registration is closed by default. Existing users can still sign in while registration is closed.
+
+### Create a private workspace
+
+Run `node infra/invite.mjs` locally in a private terminal. Set the **production** `KOLEK_ENROLLMENT` variable to the first value, which contains only an expiration timestamp and a hash. Separate multiple values with commas. Redeploy main. Never place the invitation code itself in a deployment setting, repository, URL or project note.
+
+Use the second value in **Local workspace → Cloud workspace → Invitation code** and choose **Create passkey** within 24 hours. Save the passkey on the intended device. The server verifies the invitation again after passkey verification, then records a single claim in Cosmos DB. Generate a fresh invitation if registration fails after the claim. An invitation creates a separate personal workspace and never grants access to an existing one.
+
+To revoke unused invitations, remove their values and redeploy. The special value `enabled` allows **any visitor** to create a workspace. Keep public enrollment off on a private installation.
 
 ## Readback and recovery
 

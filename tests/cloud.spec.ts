@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { cloud } from "../server/cloud.ts";
+import { digest, random } from "../server/store.ts";
 import { memory } from "./memory.ts";
 
 test("register a virtual passkey, explicitly save, back up, sign out, sign in and recover", async ({
@@ -22,6 +23,8 @@ test("register a virtual passkey, explicitly save, back up, sign out, sign in an
       automaticPresenceSimulation: true,
     },
   });
+  const invite = random();
+  const enrollment = `${Date.now() + 60000}.${digest(invite)}`;
   const origin = "https://kolek.test";
   await page.route("https://kolek.test/**", async (route) => {
     const req = route.request();
@@ -39,7 +42,7 @@ test("register a virtual passkey, explicitly save, back up, sign out, sign in an
       }),
       origin,
       () => store,
-      true,
+      enrollment,
     );
     await route.fulfill({
       status: response.status,
@@ -51,6 +54,7 @@ test("register a virtual passkey, explicitly save, back up, sign out, sign in an
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   await button("Sample data").click();
   await page.getByText("Cloud workspace", { exact: true }).click();
+  await page.getByLabel("Invitation code").fill(invite);
   await button("Create passkey").click();
   await expect(button("Save to cloud")).toBeVisible();
   expect([...docs.values()].some((d) => d.id === "catalog")).toBe(false);
@@ -61,6 +65,9 @@ test("register a virtual passkey, explicitly save, back up, sign out, sign in an
   await expect(page.getByText("The saved cloud copy is backed up.")).toBeVisible();
   expect(blobs.size).toBe(1);
   await button("Sign out").click();
+  await page.getByLabel("Invitation code").fill(invite);
+  await button("Create passkey").click();
+  await expect(page.getByText(/valid, unused invitation/)).toBeVisible();
   await button("Sign in").click();
   await expect(button("Load cloud copy")).toBeVisible();
   await button("Load backup").click();

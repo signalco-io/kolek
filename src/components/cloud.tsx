@@ -26,6 +26,7 @@ export function CloudWorkspace({
   pending: (target: string, data: Catalog) => void;
 }) {
   const [remote, setRemote] = useState<Remote | null>(null);
+  const [invite, setInvite] = useState("");
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
   const [confirm, setConfirm] = useState<"write" | "backup" | null>(null);
@@ -47,12 +48,17 @@ export function CloudWorkspace({
   }
   async function authenticate(mode: "register" | "login") {
     const { startAuthentication, startRegistration } = await import("@simplewebauthn/browser");
-    const { options } = await request({ op: "begin", mode });
+    const { options } = await request({
+      op: "begin",
+      mode,
+      invite: mode === "register" ? invite.trim() || undefined : undefined,
+    });
     const response =
       mode === "register"
         ? await startRegistration({ optionsJSON: options })
         : await startAuthentication({ optionsJSON: options });
     await request({ op: "finish", response });
+    setInvite("");
     await load();
   }
   async function save() {
@@ -172,6 +178,16 @@ export function CloudWorkspace({
               Each new passkey creates a separate workspace tied to this site. Keep a local backup
               before changing domains.
             </p>
+            <label>
+              Invitation code (if required)
+              <input
+                autoComplete="one-time-code"
+                type="password"
+                maxLength={64}
+                value={invite}
+                onChange={(event) => setInvite(event.target.value)}
+              />
+            </label>
             <button
               type="button"
               className="button"

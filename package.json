@@ -14,7 +14,7 @@
     "build": "next build",
     "start": "sirv out --port 4051 --host 127.0.0.1",
     "brand": "node scripts/artwork.mjs",
-    "lint": "biome check src scripts api server infra/src infra/tests infra/configure-host.mjs tests playwright.config.ts next.config.ts",
+    "lint": "biome check src scripts api server infra/src infra/tests infra/configure-host.mjs infra/invite.mjs tests playwright.config.ts next.config.ts",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "node --test tests/*.test.ts",
     "test:e2e": "playwright test"
