@@ -11,7 +11,7 @@ Kolek keeps a project's apps, stack, infrastructure notes and decisions together
 - Record observed versions, for example `Next.js@16.5.1, React@19.3.1, Vercel`. Search **Technologies** to find every app using a package.
 - Keep design decisions, prompts, skills and infrastructure access procedures at the project or app level. Each project, app and entry records its last update.
 - Use **Suggestions** to review built-in version rules across projects. Ignoring a suggestion affects only that app and rule. Restore it from the **Ignored** view.
-- Choose **Copy context** on a project or export all projects for the [local read-only MCP server](docs/mcp.md).
+- Connect an agent to [live MCP](docs/mcp.md) with read-only or edit access. You can also copy project context or export a local snapshot.
 
 ## Where your data lives
 
@@ -50,6 +50,6 @@ pnpm test:e2e
 
 ## Scope
 
-This first release uses manual data entry and three example suggestion rules. Team sharing, authenticated remote MCP, automatic dependency discovery and live CVE feeds are future work. See the [architecture notes](docs/hosting.md) for the intended boundaries.
+This first release uses manual data entry and three example suggestion rules. Team sharing, automatic dependency discovery and live CVE feeds are future work. See the [architecture notes](docs/hosting.md) for the intended boundaries.
 
 Released under [AGPL-3.0-only](LICENSE).

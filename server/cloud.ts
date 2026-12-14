@@ -8,6 +8,7 @@ import {
 } from "@simplewebauthn/server";
 import { z } from "zod";
 import { catalog } from "../src/lib/catalog.ts";
+import { invitations, issue, list, manage, revoke } from "./agents.ts";
 import { digest, Problem, random, type Store } from "./store.ts";
 
 const json = (value: unknown, status = 200, cookie?: string) =>
@@ -28,6 +29,9 @@ const bad = () =>
   new Problem(400, "Invalid request. Check the workspace for credentials or unsupported values.");
 const version = z.string().min(1).max(128);
 const action = z.discriminatedUnion("op", [
+  issue,
+  list,
+  revoke,
   z.object({
     op: z.literal("begin"),
     mode: z.enum(["register", "login"]),
@@ -52,16 +56,8 @@ function checkInvite(policy: string | undefined, hash: unknown) {
   if (policy === "enabled") return;
   if (!policy) throw new Problem(403, "New cloud workspaces are disabled.");
   if (typeof hash !== "string" || !/^[a-f0-9]{64}$/.test(hash)) throw inviteError();
-  for (const entry of policy.split(",")) {
-    const [expires, allowed, extra] = entry.trim().split(".");
-    if (
-      extra === undefined &&
-      allowed === hash &&
-      /^\d{13}$/.test(expires) &&
-      Number(expires) > Date.now()
-    )
-      return { hash, expires: Number(expires) };
-  }
+  const invitation = invitations(policy).find((i) => i.hash === hash);
+  if (invitation) return invitation;
   throw inviteError();
 }
 
@@ -140,6 +136,7 @@ export async function cloud(
         throw unauthorized();
       await store.remove(challenge);
       const ownerId = digest(cmd.response.id);
+      let workspace = ownerId;
       const expected = {
         expectedChallenge: challenge.challenge,
         expectedOrigin: origin,
@@ -164,17 +161,19 @@ export async function cloud(
             await store.create({
               id: "invitation",
               ownerId: invitation.hash,
-              ttl: remaining + 180,
+              ttl: invitation.workspace ? -1 : remaining + 180,
             });
           } catch (error) {
             if (error instanceof Problem && error.status === 409) throw inviteError();
             throw error;
           }
         }
+        workspace = invitation?.workspace ?? ownerId;
         const { credential } = result.registrationInfo;
         await store.create({
           id: "key",
           ownerId,
+          workspace,
           publicKey: Buffer.from(credential.publicKey).toString("base64url"),
           counter: credential.counter,
         });
@@ -195,9 +194,11 @@ export async function cloud(
           }),
         );
         if (!result.verified) throw unauthorized();
+        workspace = typeof auth.workspace === "string" ? auth.workspace : ownerId;
         await store.replace(
           {
             id: "key",
+            workspace,
             ownerId,
             publicKey: auth.publicKey,
             counter: result.authenticationInfo.newCounter,
@@ -209,7 +210,7 @@ export async function cloud(
       await store.create({
         id: "session",
         ownerId: digest(token),
-        workspace: ownerId,
+        workspace,
         ttl,
         expires: Date.now() + ttl * 1000,
       });
@@ -227,6 +228,9 @@ export async function cloud(
     )
       throw unauthorized();
     const ownerId = session.workspace;
+    if (cmd.op === "agents" || cmd.op === "issue_agent" || cmd.op === "revoke_agent") {
+      return json(await manage(store, ownerId, cmd));
+    }
     if (cmd.op === "restore") {
       const data = await store.download(ownerId);
       if (!data) throw new Problem(404, "No cloud backup exists yet.");

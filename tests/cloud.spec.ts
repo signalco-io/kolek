@@ -1,6 +1,8 @@
 import { expect, test } from "@playwright/test";
+import { authenticate } from "../server/agents.ts";
 import { cloud } from "../server/cloud.ts";
 import { digest, random } from "../server/store.ts";
+import { sample } from "../src/lib/sample.ts";
 import { memory } from "./memory.ts";
 
 test("register a virtual passkey, explicitly save, back up, sign out, sign in and recover", async ({
@@ -24,7 +26,18 @@ test("register a virtual passkey, explicitly save, back up, sign out, sign in an
     },
   });
   const invite = random();
-  const enrollment = `${Date.now() + 60000}.${digest(invite)}`;
+  const seed = `klk_seed_${random()}`;
+  const preload = test.info().project.name === "desktop";
+  const enrollment = `${Date.now() + 60000}.${digest(invite)}${preload ? "." + digest(seed) : ""}`;
+  if (preload) {
+    const { owner } = await authenticate(store, seed, enrollment);
+    await store.create({
+      ownerId: owner,
+      id: "catalog",
+      data: { ...sample, sample: false },
+      updatedAt: new Date().toISOString(),
+    });
+  }
   const origin = "https://kolek.test";
   await page.route("https://kolek.test/**", async (route) => {
     const req = route.request();
@@ -56,6 +69,26 @@ test("register a virtual passkey, explicitly save, back up, sign out, sign in an
   await page.getByText("Cloud workspace", { exact: true }).click();
   await page.getByLabel("Invitation code").fill(invite);
   await button("Create passkey").click();
+  await button("Manage MCP access").click();
+  await page.getByLabel("Agent name").fill("Test agent");
+  await button("Create read-only token").click();
+  const token = await page.getByLabel("New agent token").inputValue();
+  const granted = await authenticate(store, token);
+  expect(granted.write).toBe(false);
+  await button("Done").click();
+  await button("Revoke Test agent").click();
+  await expect(button("Revoke Test agent")).toHaveCount(0);
+  await expect(authenticate(store, token)).rejects.toThrow();
+  if (preload) {
+    await expect(authenticate(store, seed, enrollment)).rejects.toThrow();
+    await expect(button("Save to cloud")).toHaveCount(0);
+    await button("Sign out").click();
+    await button("Sign in").click();
+    await button("Load cloud copy").click();
+    await button("Replace workspace").click();
+    await expect(button("Local data")).toBeVisible();
+    return;
+  }
   await expect(button("Save to cloud")).toBeVisible();
   expect([...docs.values()].some((d) => d.id === "catalog")).toBe(false);
   await button("Save to cloud").click();

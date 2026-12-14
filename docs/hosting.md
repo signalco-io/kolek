@@ -4,7 +4,7 @@
 
 Run Node.js 26 with pnpm 11.29.0, install the locked dependencies and run `pnpm build`. Any HTTPS static host can serve `out/` with directory index files. The home page and brand guide use local assets. A clean checkout needs no environment variables.
 
-The Signalco Vercel project uses the repository root, the Other preset and [vercel.json](../vercel.json). Git integration builds main for production. The static export and [Vercel Node function](https://vercel.com/docs/functions/runtimes/node-js) in `api/cloud.ts` deploy together. The function runs in Dublin only on requests. GitHub Actions runs tests independently. Builds and traffic can incur charges.
+The Signalco Vercel project uses the repository root, the Other preset and [vercel.json](../vercel.json). Git integration builds main for production. The static export and [Vercel Node functions](https://vercel.com/docs/functions/runtimes/node-js) in `api/cloud.ts` and `api/mcp.ts` deploy together. They run in Dublin only on requests. GitHub Actions runs tests independently. Builds and traffic can incur charges.
 
 ## Optional cloud workspace
 
@@ -16,6 +16,7 @@ The [Pulumi project](../infra/README.md) creates the Azure data services in West
 | Vercel function | Same-origin JSON requests, passkey verification, session checks, validation and storage calls. |
 | Cosmos DB for NoSQL | One current catalog per workspace with conditional writes. Public passkey material, short-lived challenges and session records have separate document IDs. |
 | Blob Storage | One explicitly saved backup per workspace, held privately in Standard LRS storage. Restoring asks before replacing local data. |
+| [Live MCP](mcp.md) | Streamable HTTP on the production origin. A passkey session can issue and revoke per-agent credentials. Only hashes, names, scopes and expiration dates are stored in the workspace’s separate agent record. |
 | Local MCP process | Reads a selected AI snapshot from disk. Cloud sessions, passkey records and ignored suggestions never enter that snapshot. |
 
 The server uses [Vercel OIDC](https://vercel.com/docs/oidc/azure) and a production-only Azure managed identity. Data access is scoped to the workspace and backup containers. Cosmos account keys, Blob shared keys and public Blob reads are disabled. The browser never receives an Azure token or signed Blob link.

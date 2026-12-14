@@ -54,6 +54,12 @@ Use the second value in **Local workspace → Cloud workspace → Invitation cod
 
 To revoke unused invitations, remove their values and redeploy. The special value `enabled` allows **any visitor** to create a workspace. Keep public enrollment off on a private installation.
 
+### Optional first import
+
+Run `node infra/invite.mjs --preload` to create a fresh invitation with a separate temporary MCP token. Set the printed deployment setting and redeploy. Use the temporary token only with a trusted import client to populate the new workspace using [live MCP](../docs/mcp.md). Never reuse an invitation or issue a preload token for an existing account.
+
+To end the import before registration, replace just the final hash in the three-part setting with `-` and redeploy. Preserve both periods and the first two fields so the passkey claims the correct workspace. The temporary token also stops working on claim or expiry. Register before the invitation expires. Keep the source data until you verify the cloud copy. The passkey owner can issue ongoing agent access separately.
+
 ## Readback and recovery
 
 1. Inspect both Azure accounts, the workspace partition key, Blob public access and the exact production federated subject. Confirm only container-scoped data roles for the web identity.

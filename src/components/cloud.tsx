@@ -2,6 +2,7 @@ import { Cloud, CloudDownload, CloudUpload, KeyRound } from "lucide-react";
 import { useState } from "react";
 import { type Catalog, catalog } from "../lib/catalog";
 
+type Agent = { id: string; name: string; scope: "read" | "write"; expires: number };
 type Remote = { data: Catalog | null; version: string | null; updatedAt: string | null };
 async function request(payload: Record<string, unknown>) {
   const response = await fetch("/api/cloud/", {
@@ -27,6 +28,10 @@ export function CloudWorkspace({
 }) {
   const [remote, setRemote] = useState<Remote | null>(null);
   const [invite, setInvite] = useState("");
+  const [agents, setAgents] = useState<Agent[] | null>(null);
+  const [token, setToken] = useState("");
+  const [label, setLabel] = useState("");
+  const [write, setWrite] = useState(false);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
   const [confirm, setConfirm] = useState<"write" | "backup" | null>(null);
@@ -60,6 +65,13 @@ export function CloudWorkspace({
     await request({ op: "finish", response });
     setInvite("");
     await load();
+  }
+  async function manageAgent(payload: Record<string, unknown>) {
+    const result = await request(payload);
+    setAgents(result.agents);
+    setToken(result.token ?? "");
+    setLabel("");
+    setWrite(false);
   }
   async function save() {
     if (!remote || !confirm) return;
@@ -99,15 +111,20 @@ export function CloudWorkspace({
           <>
             <p>
               {remote.updatedAt
-                ? `Cloud copy saved ${new Date(remote.updatedAt).toLocaleString()}.`
+                ? `${remote.data?.projects.length} projects in the cloud. Saved ${new Date(remote.updatedAt).toLocaleString()}.`
                 : "Your cloud workspace is empty."}{" "}
               Local edits stay on this device until saved.
             </p>
+            {data.sample && remote.data && !remote.data.sample && (
+              <p>Load the cloud copy to replace the examples in this browser.</p>
+            )}
             <div className="inline">
-              <button className="button" type="button" onClick={() => setConfirm("write")}>
-                <CloudUpload />
-                Save to cloud
-              </button>
+              {!(data.sample && remote.data && !remote.data.sample) && (
+                <button className="button" type="button" onClick={() => setConfirm("write")}>
+                  <CloudUpload />
+                  Save to cloud
+                </button>
+              )}
               {remote.data && (
                 <button
                   className="button"
@@ -147,12 +164,134 @@ export function CloudWorkspace({
                   perform(async () => {
                     await request({ op: "logout" });
                     setRemote(null);
+                    setAgents(null);
+                    setToken("");
                     setStatus("Signed out. Your local copy remains on this device.");
                   })
                 }
               >
                 Sign out
               </button>
+            </div>
+            <div className="agent-access">
+              {agents === null ? (
+                <button
+                  className="button"
+                  type="button"
+                  onClick={() => perform(() => manageAgent({ op: "agents" }))}
+                >
+                  Manage MCP access
+                </button>
+              ) : (
+                <>
+                  <h3>Agent access</h3>
+                  <p>
+                    Use Streamable HTTP with a bearer token. Agents can see every project in this
+                    cloud workspace. Tokens expire after 90 days.
+                  </p>
+                  <label>
+                    MCP endpoint
+                    <input
+                      readOnly
+                      value={window.location.origin + "/api/mcp/"}
+                      onFocus={(e) => e.target.select()}
+                    />
+                  </label>
+                  {agents.map((a) => (
+                    <div key={a.id} className="inline">
+                      <span>
+                        {a.name} · {a.scope === "read" ? "Read" : "Read and write"} · expires{" "}
+                        {new Date(a.expires).toLocaleDateString()}
+                      </span>
+                      <button
+                        className="button"
+                        type="button"
+                        onClick={() => perform(() => manageAgent({ op: "revoke_agent", id: a.id }))}
+                      >
+                        Revoke {a.name}
+                      </button>
+                    </div>
+                  ))}
+                  {token ? (
+                    <>
+                      <label>
+                        New agent token
+                        <input
+                          readOnly
+                          value={token}
+                          type="password"
+                          autoComplete="off"
+                          onFocus={(e) => e.target.select()}
+                        />
+                      </label>
+                      <p>
+                        Copy it now to your client’s secret store. It will only be shown once. Keep
+                        it out of notes and prompts.
+                      </p>
+                      <div className="inline">
+                        <button
+                          className="button"
+                          type="button"
+                          onClick={() =>
+                            perform(async () => {
+                              await navigator.clipboard.writeText(token);
+                              setStatus("Token copied.");
+                            })
+                          }
+                        >
+                          Copy token
+                        </button>
+                        <button
+                          className="button"
+                          type="button"
+                          onClick={() => {
+                            setToken("");
+                            setStatus("");
+                          }}
+                        >
+                          Done
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <label>
+                        Agent name
+                        <input
+                          maxLength={48}
+                          placeholder="Codex"
+                          value={label}
+                          onChange={(e) => setLabel(e.target.value)}
+                        />
+                      </label>
+                      <label className="inline">
+                        <input
+                          type="checkbox"
+                          checked={write}
+                          onChange={(e) => setWrite(e.target.checked)}
+                        />
+                        Allow project, app and entry edits
+                      </label>
+                      <button
+                        className="button"
+                        type="button"
+                        disabled={!label.trim()}
+                        onClick={() =>
+                          perform(() =>
+                            manageAgent({
+                              op: "issue_agent",
+                              name: label.trim(),
+                              scope: write ? "write" : "read",
+                            }),
+                          )
+                        }
+                      >
+                        Create {write ? "read and write" : "read-only"} token
+                      </button>
+                    </>
+                  )}
+                </>
+              )}
             </div>
           </>
         ) : (

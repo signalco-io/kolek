@@ -8,8 +8,8 @@ export type Category = (typeof categories)[number];
 
 // A safety net for common pasted credentials, not a way to make secrets safe.
 const credentials =
-  /-----BEGIN [\w ]*PRIVATE KEY-----|\b(?:gh[pousr]_|github_pat_|sk[-_](?:live_|test_|proj-)?|AKIA|ASIA|xox[baprs]-)[a-zA-Z0-9_-]{12,}|\bbearer\s+\S+|\b\w+:\/\/[^\s/]*@|\b(?:password|passwd|secret|token|api[-_ ]?key|authorization|access[-_ ]?key|client[-_ ]?secret|database_url|signature|sig)["']?\s*[:=]\s*\S+|\beyJ[\w-]+\.[\w-]+\.[\w-]+/i;
-const safe = (max: number) =>
+  /klk_(?:seed_[\w-]{43}|[a-f0-9]{64}\.[\w-]{43})|-----BEGIN [\w ]*PRIVATE KEY-----|\b(?:gh[pousr]_|github_pat_|sk[-_](?:live_|test_|proj-)?|AKIA|ASIA|xox[baprs]-)[a-zA-Z0-9_-]{12,}|\bbearer\s+\S+|\b\w+:\/\/[^\s/]*@|\b(?:password|passwd|secret|token|api[-_ ]?key|authorization|access[-_ ]?key|client[-_ ]?secret|database_url|signature|sig)["']?\s*[:=]\s*\S+|\beyJ[\w-]+\.[\w-]+\.[\w-]+/i;
+export const safe = (max: number) =>
   z
     .string()
     .trim()
@@ -17,10 +17,10 @@ const safe = (max: number) =>
     .refine((s) => !credentials.test(s), {
       message: "Remove credentials or signed links. Describe how to request access instead.",
     });
-const name = safe(72).pipe(z.string().min(1, "Enter a name."));
-const id = z.string().regex(/^[\w-]{1,60}$/);
+export const name = safe(72).pipe(z.string().min(1, "Enter a name."));
+export const id = z.string().regex(/^[\w-]{1,60}$/);
 const dated = { id, updatedAt: z.iso.datetime() };
-const tool = z.object({ name, version: safe(48) });
+export const tool = z.object({ name, version: safe(48) });
 const app = z.object({ ...dated, name, stack: z.array(tool).max(64) });
 const entry = z.object({
   ...dated,

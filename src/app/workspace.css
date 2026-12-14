@@ -857,3 +857,19 @@ input[hidden] {
 .cloud button:disabled {
   opacity: 0.6;
 }
+.agent-access {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.agent-access input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+.agent-access button {
+  justify-self: start;
+}
