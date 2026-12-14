@@ -65,19 +65,33 @@ console.log(
   variables.map((v) => v.key),
 );
 if (operation === "apply") {
-  run(
-    "vercel",
-    [
-      "--scope",
-      team,
-      "api",
-      `/v10/projects/${project.id}/env?upsert=true`,
-      "--method",
-      "POST",
-      "--input",
-      "-",
-    ],
-    JSON.stringify(variables),
-  );
-  console.log("Settings submitted. Verify the environment keys and redeploy main before testing.");
+  // The CLI rejects top-level arrays on stdin. Each upsert can safely be retried.
+  for (const variable of variables) {
+    const result = JSON.parse(
+      run(
+        "vercel",
+        [
+          "--scope",
+          team,
+          "api",
+          `/v10/projects/${project.id}/env?upsert=true`,
+          "--method",
+          "POST",
+          "--header",
+          "Content-Type: application/json",
+          "--input",
+          "-",
+        ],
+        JSON.stringify(variable),
+      ),
+    );
+    if (result.error || result.failed?.length) throw new Error(`Failed to set ${variable.key}`);
+  }
+  const { envs } = vercel(`/v9/projects/${project.id}/env`);
+  for (const { key } of variables) {
+    const matches = envs.filter((v) => v.key === key && v.target?.includes("production"));
+    if (matches.length !== 1 || matches[0].target.length !== 1)
+      throw new Error(`Expected one production-only setting for ${key}`);
+  }
+  console.log("Verified production environment keys. Redeploy main before testing.");
 }
