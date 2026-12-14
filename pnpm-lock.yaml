@@ -17,6 +17,9 @@ importers:
       '@azure/storage-blob':
         specifier: 12.34.0
         version: 12.34.0(supports-color@7.2.0)
+      '@modelcontextprotocol/sdk':
+        specifier: 1.32.2
+        version: 1.32.2(supports-color@7.2.0)(zod@4.6.7)
       '@simplewebauthn/browser':
         specifier: 14.2.0
         version: 14.2.0
@@ -51,9 +54,6 @@ importers:
       '@biomejs/biome':
         specifier: 2.6.10
         version: 2.6.10
-      '@modelcontextprotocol/sdk':
-        specifier: 1.32.2
-        version: 1.32.2(supports-color@7.2.0)(zod@4.6.7)
       '@playwright/test':
         specifier: 1.66.0
         version: 1.66.0

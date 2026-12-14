@@ -41,6 +41,9 @@
     "dub1"
   ],
   "functions": {
+    "api/mcp.ts": {
+      "maxDuration": 30
+    },
     "api/cloud.ts": {
       "maxDuration": 30
     }

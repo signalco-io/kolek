@@ -23,6 +23,7 @@
     "@azure/cosmos": "4.10.3",
     "@azure/identity": "4.14.1",
     "@azure/storage-blob": "12.34.0",
+    "@modelcontextprotocol/sdk": "1.32.2",
     "@simplewebauthn/browser": "14.2.0",
     "@simplewebauthn/server": "14.2.0",
     "@vercel/oidc": "5.1.0",
@@ -36,7 +37,6 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",
-    "@modelcontextprotocol/sdk": "1.32.2",
     "@playwright/test": "1.66.0",
     "@types/node": "26.6.12",
     "@types/react": "19.3.3",
