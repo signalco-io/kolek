@@ -1,3 +1,3 @@
 interface:
   display_name: "Kolek Suggestions"
-  short_description: "Verify and complete a Kolek suggestion for one app"
+  short_description: "Propose Kolek rules or verify and complete app suggestions"

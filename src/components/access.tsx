@@ -2,6 +2,8 @@ import { ArrowRight, Fingerprint, KeyRound, RefreshCw } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { type Enrollment, request } from "../lib/session";
+import { AgentPrompt } from "./agent-prompt";
+import { Appearance } from "./appearance";
 import { Feedback } from "./feedback";
 import { Logo, Scenery } from "./identity";
 import { Route, visit } from "./navigation";
@@ -58,7 +60,10 @@ export function Access({
     <div className="access">
       <div className="access-top spread">
         <Logo />
-        <Feedback />
+        <div className="inline">
+          <Feedback />
+          <Appearance />
+        </div>
       </div>
       <main>
         <div className="access-art">
@@ -136,6 +141,11 @@ export function Access({
             </>
           )}
         </div>
+        {!loading && !register && (
+          <div className="access-ai">
+            <AgentPrompt />
+          </div>
+        )}
       </main>
       <footer>
         <a href="/brand/">Brand guide</a> ·{" "}

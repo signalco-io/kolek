@@ -10,7 +10,10 @@ export const metadata: Metadata = {
 };
 export default function Layout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={GeistSans.className}>
+    <html lang="en" className={GeistSans.className} suppressHydrationWarning>
+      <head>
+        <script>{`try{const theme=localStorage.getItem('kolek.appearance');if(theme==='light'||theme==='dark')document.documentElement.dataset.theme=theme}catch{}`}</script>
+      </head>
       <body>{children}</body>
     </html>
   );

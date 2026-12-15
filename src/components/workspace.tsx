@@ -6,9 +6,12 @@ import { CloudWorkspace } from "./cloud";
 import { Dialog } from "./dialog";
 
 function download(data: Catalog, backup = false) {
-  const file = new Blob([JSON.stringify(backup ? data : agentSnapshot(data), null, 2)], {
-    type: "application/json",
-  });
+  const file = new Blob(
+    [JSON.stringify(backup ? data : agentSnapshot(data), null, backup ? 0 : 2)],
+    {
+      type: "application/json",
+    },
+  );
   const link = document.createElement("a");
   link.href = URL.createObjectURL(file);
   link.download = backup ? "kolek-backup.json" : "kolek-context.json";
@@ -29,6 +32,7 @@ export function Workspace({
   close: () => void;
 }) {
   const data = remote.data;
+  const size = new TextEncoder().encode(JSON.stringify(data)).length / 1024 / 1024;
   const [saving, setSaving] = useState(false);
   const [pending, setPending] = useState<{ target: string; value: Catalog } | null>(null);
   const [error, setError] = useState("");
@@ -36,11 +40,11 @@ export function Workspace({
   async function restore(file: File) {
     setError("");
     try {
-      if (file.size > 2 * 1024 * 1024) throw new Error();
+      if (file.size > 8 * 1024 * 1024) throw new Error();
       const value = catalog.parse(JSON.parse(await file.text()));
       setPending({ target: `the backup containing ${value.projects.length} project(s)`, value });
     } catch {
-      setError("Choose a valid Kolek backup under 2 MB. AI context files cannot be restored.");
+      setError("Choose a valid Kolek backup under 8 MiB. AI context files cannot be restored.");
     }
   }
   return (
@@ -81,6 +85,7 @@ export function Workspace({
             {remote.updatedAt && <>Last saved {new Date(remote.updatedAt).toLocaleString()}.</>}{" "}
             Keep credentials out of Kolek.
           </p>
+          <small>{size.toFixed(2)} MiB of 3.5 MiB used · Private cloud workspace</small>
           <CloudWorkspace
             remote={remote}
             request={request}

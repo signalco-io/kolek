@@ -14,7 +14,7 @@ import { sample } from "../src/lib/sample.ts";
 test("the public examples and their AI export match the schemas", () => {
   const data = catalog.parse(sample);
   assert.equal(data.projects.length, 6);
-  assert.equal(data.projects.flatMap(suggestions).length, 4);
+  assert.equal(data.projects.flatMap((p) => suggestions(p)).length, 4);
   assert.deepEqual(snapshotSchema.parse(agentSnapshot(data)), agentSnapshot(data));
 });
 test("scoped packages survive a round trip", () => {
@@ -42,6 +42,10 @@ test("reject common credentials before persistence and export", () => {
     "-----BEGIN PRIVATE KEY-----",
     "postgres://user:example@localhost/db",
     "Bearer example",
+    `glpat-${"x".repeat(20)}`,
+    `AIza${"0".repeat(35)}`,
+    "AccountKey=example",
+    "SharedAccessSignature=example",
   ]) {
     const data = structuredClone(sample);
     data.projects[0].entries[0].body = bad;

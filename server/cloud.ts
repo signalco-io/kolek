@@ -9,7 +9,7 @@ import {
 import { z } from "zod";
 import { catalog } from "../src/lib/catalog.ts";
 import { invitations, issue, list, manage, revoke } from "./agents.ts";
-import { digest, Problem, random, type Store } from "./store.ts";
+import { digest, maxCatalogBytes, Problem, random, type Store } from "./store.ts";
 
 const json = (value: unknown, status = 200, cookie?: string) =>
   Response.json(value, {
@@ -49,7 +49,7 @@ const action = z.discriminatedUnion("op", [
   z.object({ op: z.literal("logout") }),
   z.object({
     op: z.literal("write"),
-    inventory: z.literal(2).optional(),
+    inventory: z.number().optional(),
     version: version.nullable(),
     data: catalog,
   }),
@@ -90,8 +90,8 @@ export async function cloud(
       return json({ error: "Invalid origin." }, 403);
     if (request.headers.get("content-type")?.split(";")[0] !== "application/json") throw bad();
     const text = await request.text();
-    if (Buffer.byteLength(text) > 1024 * 1024)
-      throw new Problem(413, "Cloud workspaces can be up to 1 MB.");
+    if (Buffer.byteLength(text) > maxCatalogBytes + 512)
+      throw new Problem(413, "Cloud workspaces can be up to 3.5 MiB.");
     const body = action.safeParse(
       await Promise.resolve()
         .then(() => JSON.parse(text))
@@ -252,9 +252,11 @@ export async function cloud(
       return json({ data });
     }
     if (cmd.op === "write") {
-      // Older clients strip stack metadata on read, even after refreshing the ETag.
-      if (!cmd.inventory)
+      // Older clients strip inventory data on read, even after refreshing the ETag.
+      if (cmd.inventory !== 3)
         throw new Problem(409, "Reload Kolek before saving to preserve app details.");
+      if (Buffer.byteLength(JSON.stringify(cmd.data)) > maxCatalogBytes)
+        throw new Problem(413, "The workspace exceeds 3.5 MiB.");
       const record = {
         ownerId,
         id: "catalog",

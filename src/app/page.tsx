@@ -1,31 +1,34 @@
 "use client";
 import {
   ArrowUpRight,
+  Blocks,
   BookOpen,
   Boxes,
   ChevronRight,
   ChevronsUpDown,
   Cloud,
   FolderClosed,
+  GitBranch,
   Layers3,
   Menu,
-  Moon,
   Palette,
   PanelLeft,
   Search,
   Sparkles,
-  Sun,
   X,
 } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { Access } from "../components/access";
 import { AppDetail } from "../components/app-detail";
+import { Appearance } from "../components/appearance";
 import { Dialog } from "../components/dialog";
 import { Editor, type EditorState } from "../components/editor";
 import { Feedback } from "../components/feedback";
 import { Emblem, Logo } from "../components/identity";
 import { appUrl, projectUrl, Route, visit } from "../components/navigation";
+import { Repositories } from "../components/repositories";
+import { ServiceEditor, Services } from "../components/services";
 import {
   type Actions,
   Apps,
@@ -36,7 +39,14 @@ import {
   Technologies,
 } from "../components/views";
 import { Workspace } from "../components/workspace";
-import { type Catalog, catalog, isOpen, type Project, suggestions } from "../lib/catalog";
+import {
+  type Catalog,
+  catalog,
+  isOpen,
+  type Project,
+  projectMatches,
+  suggestions,
+} from "../lib/catalog";
 import {
   type Enrollment,
   type Remote,
@@ -51,7 +61,9 @@ import "./workspace.css";
 const sections = {
   Projects: FolderClosed,
   Apps: Boxes,
+  Repositories: GitBranch,
   Technologies: Layers3,
+  Services: Blocks,
   Knowledge: BookOpen,
   Suggestions: Sparkles,
 };
@@ -69,17 +81,7 @@ function SearchProjects({
   close: () => void;
 }) {
   const [query, setQuery] = useState("");
-  const hits = data.projects.filter((p) =>
-    [
-      p.name,
-      p.description,
-      ...p.apps.flatMap((a) => [a.name, ...(a.types ?? []), ...a.stack.map((t) => t.name)]),
-      ...p.entries.map((e) => e.title),
-    ]
-      .join(" ")
-      .toLowerCase()
-      .includes(query.trim().toLowerCase()),
-  );
+  const hits = data.projects.filter((p) => projectMatches(p, query));
   return (
     <Dialog title="Find a project" close={close}>
       <label className="search-field">
@@ -160,7 +162,10 @@ export default function Home() {
     }
   }
   async function preview() {
-    const { sample } = await import("../lib/sample");
+    const { sample: examples } = await import("../lib/sample");
+    const { exampleScan } = await import("../lib/example-scan");
+    const sample = structuredClone(examples);
+    exampleScan(sample.projects[0]);
     setRemote({ data: sample, version: null, updatedAt: null, sessionId: "", expires: 0 });
   }
   if (!remote)
@@ -226,12 +231,17 @@ function Dashboard({
         visit(app ? `${appUrl(current, app.id)}&tab=Knowledge` : projectUrl(current), true, false);
     }
   };
-  const [dark, setDark] = useState(false);
+
   const [collapsed, setCollapsed] = useState(false);
   const [drawer, setDrawer] = useState(false);
   const [problem, setProblem] = useState("");
   const pinned = data.projects.filter((p) => p.pinned);
-  const count = data.projects.flatMap(suggestions).filter(isOpen).length;
+  const count = new Set(
+    data.projects
+      .flatMap((p) => suggestions(p, data.rules))
+      .filter(isOpen)
+      .map((s) => s.id),
+  ).size;
   useEffect(() => {
     document.title = `${app?.name ?? current?.name ?? section} · Kolek`;
   }, [app, current, section]);
@@ -299,7 +309,7 @@ function Dashboard({
     try {
       const result = await send({
         op: "write",
-        inventory: 2,
+        inventory: 3,
         version: remote.version,
         data: checked.data,
       });
@@ -331,6 +341,8 @@ function Dashboard({
     if (!p) visit("/", true);
   }
   const actions: Actions = {
+    rules: data.rules,
+    saveRules: (rules) => persist({ ...data, rules }),
     edit: setModal,
     update: async (p) => {
       try {
@@ -354,7 +366,6 @@ function Dashboard({
     <div
       className={`shell${collapsed ? " collapsed" : ""}${drawer ? " expanded" : ""}`}
       data-preview={preview || undefined}
-      data-theme={dark ? "dark" : "light"}
     >
       {drawer && (
         <button
@@ -475,14 +486,7 @@ function Dashboard({
             {preview ? "Preview" : saving ? "Saving…" : "Account"}
           </button>
           <Feedback />
-          <button
-            type="button"
-            aria-label={dark ? "Use light theme" : "Use dark theme"}
-            className="icon"
-            onClick={() => setDark(!dark)}
-          >
-            {dark ? <Sun /> : <Moon />}
-          </button>
+          <Appearance />
         </header>
         <main>
           {problem && <p role="alert">{problem}</p>}
@@ -501,9 +505,13 @@ function Dashboard({
           ) : section === "Projects" ? (
             <Projects projects={data.projects} actions={actions} />
           ) : section === "Apps" ? (
-            <Apps projects={data.projects} />
+            <Apps projects={data.projects} rules={data.rules} />
+          ) : section === "Repositories" ? (
+            <Repositories projects={data.projects} />
           ) : section === "Knowledge" ? (
             <Knowledge projects={data.projects} />
+          ) : section === "Services" ? (
+            <Services projects={data.projects} actions={actions} />
           ) : section === "Technologies" ? (
             <Technologies projects={data.projects} />
           ) : (
@@ -525,9 +533,18 @@ function Dashboard({
           close={close}
         />
       )}
-      {modal && typeof modal === "object" && (
-        <Editor key={app?.id ?? entry?.id ?? modal.kind} state={modal} close={close} save={save} />
-      )}
+      {modal &&
+        typeof modal === "object" &&
+        (modal.kind === "service" ? (
+          <ServiceEditor project={modal.project} service={modal.item} close={close} save={save} />
+        ) : (
+          <Editor
+            key={app?.id ?? entry?.id ?? modal.kind}
+            state={modal}
+            close={close}
+            save={save}
+          />
+        ))}
     </div>
   );
 }

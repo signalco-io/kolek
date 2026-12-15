@@ -49,7 +49,7 @@ test("wrong origin, expired sessions, disabled registration and missing auth fai
   const expired = await session("owner", Date.now() - 1);
   assert.equal((await request({ op: "read" }, expired)).status, 401);
   assert.equal(
-    (await request({ op: "write", inventory: 2, data: sample, version: null }, expired)).status,
+    (await request({ op: "write", inventory: 3, data: sample, version: null }, expired)).status,
     401,
   );
 });
@@ -59,13 +59,13 @@ test("credentials and oversized data cannot reach the catalog", async () => {
   const data = structuredClone(sample);
   data.projects[0].entries[0].body = "password: dummy";
   assert.equal(
-    (await request({ op: "write", inventory: 2, version: null, data }, token)).status,
+    (await request({ op: "write", inventory: 3, version: null, data }, token)).status,
     400,
   );
   assert.equal(
     (
       await request(
-        { op: "write", inventory: 2, version: null, data: "x".repeat(1024 * 1024) },
+        { op: "write", inventory: 3, version: null, data: "x".repeat(4 * 1024 * 1024) },
         token,
       )
     ).status,
@@ -77,7 +77,7 @@ test("cloud copies and Blob backups use the signed-in owner, with conditional wr
   const { request, session, blobs } = fixture();
   const first = await session("first");
   const other = await session("second");
-  const create = { op: "write", inventory: 2, version: null, data: sample };
+  const create = { op: "write", inventory: 3, version: null, data: sample };
   assert.equal((await request({ ...create, inventory: undefined }, first)).status, 409);
   const written = await request(create, first);
   assert.equal(written.status, 200);
@@ -138,8 +138,59 @@ test("an editor open in another tab cannot write after switching accounts", asyn
   const b = await session("second");
   const { sessionId } = await (await request({ op: "read" }, a)).json();
   assert(sessionId && sessionId !== a);
-  const write = { op: "write", inventory: 2, version: null, data: sample };
+  const write = { op: "write", inventory: 3, version: null, data: sample };
   assert.equal((await request(write, b, origin, "enabled", sessionId)).status, 401);
   assert.equal((await request({ ...write, version: "*" }, b)).status, 400);
   assert.equal((await (await request({ op: "read" }, b)).json()).data, null);
+});
+
+test("Cosmos preserves both plain and compressed catalogs with conditional writes and size bounds", async () => {
+  const { azureStore, maxCatalogBytes } = await import("../server/store.ts");
+  let saved: Record<string, unknown> = {};
+  let etag = 0;
+  function commit(d: Record<string, unknown>) {
+    saved = JSON.parse(JSON.stringify({ ...d, _etag: String(++etag) }));
+    return { resource: saved };
+  }
+  const records = {
+    items: { create: commit },
+    item: () => ({
+      read: () => ({ resource: saved }),
+      replace: (d: Record<string, unknown>, opts: { accessCondition: { condition: string } }) => {
+        if (opts.accessCondition.condition !== saved._etag) throw { code: 412 };
+        return commit(d);
+      },
+    }),
+  };
+  const store = azureStore(records as never, {} as never);
+  const base = { ownerId: "test", id: "catalog", data: sample };
+  const written = await store.create(base);
+  assert.equal(saved.encoding, undefined);
+  assert.deepEqual((await store.read("test", "catalog"))?.data, sample);
+  const large = structuredClone(sample);
+  for (let i = 0; i < 500; i++)
+    large.projects[0].entries.push({
+      id: `x${i}`,
+      category: "Note",
+      appId: null,
+      updatedAt: new Date().toISOString(),
+      title: "Entry",
+      body: "s".repeat(3500),
+    });
+  const updated = await store.replace({ ...base, data: large }, written._etag);
+  assert.equal(saved.encoding, "gzip-base64");
+  assert.equal(saved.data, undefined);
+  assert.equal(saved.ownerId, "test");
+  assert.deepEqual(updated.data, large);
+  assert.deepEqual((await store.read("test", "catalog"))?.data, large);
+  await assert.rejects(store.replace(base, written._etag), { status: 409 });
+  await assert.rejects(
+    store.replace({ ...base, data: "x".repeat(maxCatalogBytes) }, updated._etag),
+    { status: 413 },
+  );
+  assert.deepEqual((await store.read("test", "catalog"))?.data, large);
+  saved.payload = "invalid";
+  await assert.rejects(store.read("test", "catalog"));
+  await store.replace(base, updated._etag);
+  assert.deepEqual(saved.data, sample);
 });

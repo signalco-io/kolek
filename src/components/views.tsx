@@ -20,35 +20,37 @@ import { useState } from "react";
 import {
   type App,
   appSuggestions,
+  categories,
   context,
   formatTool,
   isOpen,
+  observations,
   type Project,
+  packageVersions,
+  projectMatches,
+  type Rule,
   suggestions,
   technologies,
+  versionMatches,
 } from "../lib/catalog";
+import { AgentPrompt } from "./agent-prompt";
+import { stamp } from "./date";
 import type { EditorState } from "./editor";
 import { Emblem, Scenery } from "./identity";
+import { Locations, ProjectLinks } from "./locations";
 import { appUrl, projectUrl, Route, useQuery } from "./navigation";
+import { Packages, Repositories } from "./repositories";
+import { Rules } from "./rules";
+import { Services } from "./services";
 import { Technology } from "./technology";
 
 export type Actions = {
+  rules?: Rule[];
+  saveRules: (rules: Rule[]) => Promise<void>;
   edit: (editor: EditorState) => void;
   update: (project: Project) => void;
 };
 
-export function stamp(date: string) {
-  return (
-    <time dateTime={date} title={new Date(date).toISOString()}>
-      {new Date(date).toLocaleDateString("en-US", {
-        month: "short",
-        day: "numeric",
-        year: "numeric",
-        timeZone: "UTC",
-      })}
-    </time>
-  );
-}
 function Empty({ children }: { children: React.ReactNode }) {
   return <div className="empty">{children}</div>;
 }
@@ -91,7 +93,7 @@ function Tags({ tags, max = 3 }: { tags: string[]; max?: number }) {
   );
 }
 function Card({ p, actions }: { p: Project; actions: Actions }) {
-  const count = p.apps.filter((a) => appSuggestions(p, a).some(isOpen)).length;
+  const count = p.apps.filter((a) => appSuggestions(p, a, actions.rules).some(isOpen)).length;
   return (
     <article className="card">
       <div className="cover">
@@ -100,6 +102,7 @@ function Card({ p, actions }: { p: Project; actions: Actions }) {
       <div className="card-body">
         <div className="spread card-tools">
           <Emblem cover={p.cover} favicon={p.favicon} />
+          <ProjectLinks p={p} />
           <button
             type="button"
             aria-label={`Edit ${p.name}`}
@@ -140,10 +143,13 @@ export function Projects({ projects, actions }: { projects: Project[]; actions: 
   const [sort, setSort] = useQuery("sort", ["Last updated", "Name", "Apps"]);
   const [view, setView] = useQuery("view", ["grid", "list"]);
   const list = view === "list";
+  const [query, filterProjects] = useState("");
   const shown = projects
+    .filter((p) => projectMatches(p, query))
     .filter(
       (p) =>
-        filter === "All projects" || (filter === "Pinned" ? p.pinned : suggestions(p).some(isOpen)),
+        filter === "All projects" ||
+        (filter === "Pinned" ? p.pinned : suggestions(p, actions.rules).some(isOpen)),
     )
     .sort((a, b) =>
       sort === "Name"
@@ -152,11 +158,34 @@ export function Projects({ projects, actions }: { projects: Project[]; actions: 
           ? b.apps.length - a.apps.length
           : b.updatedAt.localeCompare(a.updatedAt),
     );
+  const apps = shown.reduce((n, p) => n + p.apps.length, 0);
+  const repos = shown.reduce((n, p) => n + (p.repositories?.length ?? 0), 0);
   return (
     <>
       <Head title="Projects">
-        <Add label="New project" click={() => actions.edit({ kind: "project" })} />
+        <div className="inline project-actions">
+          <AgentPrompt projects={projects} />
+          <Add label="New project" click={() => actions.edit({ kind: "project" })} />
+        </div>
       </Head>
+      {projects.length > 0 && (
+        <div className="inventory-overview spread">
+          <small>
+            {shown.length} {shown.length === 1 ? "project" : "projects"} · {apps}{" "}
+            {apps === 1 ? "app" : "apps"} · {repos} {repos === 1 ? "repository" : "repositories"}
+          </small>
+          <label className="search-field">
+            <Search />
+            <input
+              type="search"
+              aria-label="Filter projects"
+              placeholder="Project, app, package or service"
+              value={query}
+              onChange={(e) => filterProjects(e.target.value)}
+            />
+          </label>
+        </div>
+      )}
       <div className="toolbar spread">
         <div className="tabs">
           {["All projects", "Pinned", "Needs attention"].map((item) => (
@@ -220,55 +249,144 @@ export function Projects({ projects, actions }: { projects: Project[]; actions: 
   );
 }
 
-export function Knowledge({ projects, detail = false }: { projects: Project[]; detail?: boolean }) {
+export function Knowledge({
+  projects,
+  detail = false,
+  appId,
+}: {
+  projects: Project[];
+  detail?: boolean;
+  appId?: string;
+}) {
   const [term, setTerm] = useState("");
-  const entries = projects
-    .flatMap((p) => p.entries.map((e) => ({ p, e })))
-    .filter(({ p, e }) =>
-      [p.name, e.title, e.body, e.category].join(" ").toLowerCase().includes(term.toLowerCase()),
+  const [category, choose] = useQuery("category", ["All", ...categories, "Finding"]);
+  const [limit, more] = useState(60);
+  const items = projects.flatMap((p) => {
+    const names = new Map(p.apps.map((a) => [a.id, a.name]));
+    const all = [
+      ...p.entries,
+      ...(detail && !appId
+        ? []
+        : p.apps.filter((a) => !appId || a.id === appId).flatMap(observations)),
+    ];
+    return all.map((e, i) => ({ p, e, index: i, app: e.appId ? names.get(e.appId) : undefined }));
+  });
+  const searchable = !detail || items.length > 12;
+  const entries = items
+    .filter(
+      ({ p, e, app }) =>
+        !searchable ||
+        ((category === "All" || e.category === category) &&
+          [
+            p.name,
+            app,
+            e.title,
+            e.body,
+            e.category,
+            "technology" in e ? e.technology : "",
+            "source" in e ? e.source : "",
+          ]
+            .join(" ")
+            .toLowerCase()
+            .includes(term.trim().toLowerCase())),
     )
     .sort((a, b) => b.e.updatedAt.localeCompare(a.e.updatedAt));
   return (
     <>
       {!detail && (
-        <>
-          <Head title="Knowledge" />
+        <Head title="Knowledge">
+          <small>
+            {entries.length} of {items.length}
+          </small>
+        </Head>
+      )}
+      {searchable && (
+        <div className="app-filter note-filters">
           <label className="search-field">
             <Search />
             <input
-              placeholder="Search notes, prompts and skills"
+              type="search"
+              placeholder="Search notes, prompts and findings"
               aria-label="Search knowledge"
               value={term}
-              onChange={(e) => setTerm(e.target.value)}
+              onChange={(e) => {
+                setTerm(e.target.value);
+                more(60);
+              }}
             />
           </label>
-        </>
+          <select
+            aria-label="Knowledge category"
+            value={category}
+            onChange={(e) => {
+              choose(e.target.value);
+              more(60);
+            }}
+          >
+            <option value="All">All categories</option>
+            {[...categories, "Finding"].map((k) => (
+              <option key={k} value={k}>
+                {k}
+              </option>
+            ))}
+          </select>
+        </div>
       )}
       {entries.length ? (
-        <div className="rows">
-          {entries.map(({ p, e }) => (
-            <Route
-              className="row"
-              key={e.id}
-              scroll={false}
-              href={`${e.appId ? `${appUrl(p, e.appId)}&tab=Knowledge` : projectUrl(p)}&entry=${e.id}`}
-            >
-              <FileText />
+        <div className="rows knowledge-rows">
+          {entries.slice(0, limit).map(({ p, e, index, app }) => {
+            const title = (
               <span className="grow">
                 <small>
                   {!detail && `${p.name} / `}
-                  {p.apps.find((a) => a.id === e.appId)?.name ?? "Project"} · {e.category}
+                  {app ?? "Project"} · {e.category}
+                  {"technology" in e && e.technology && ` · ${e.technology}`}
                 </small>
                 <strong>{e.title}</strong>
                 <span className="body-copy">{e.body}</span>
               </span>
-              {stamp(e.updatedAt)}
-              <ChevronRight />
-            </Route>
-          ))}
+            );
+            if (e.category === "Finding")
+              return (
+                <details key={`${p.id}-${index}`} className="finding">
+                  <summary className="row">
+                    <Technology name={e.technology ?? "Notes"} />
+                    {title}
+                    {stamp(e.updatedAt)}
+                    <ChevronRight />
+                  </summary>
+                  <div>
+                    <small>Source · {e.source}</small>
+                    <Route href={appUrl(p, e.appId)}>
+                      {app} <ArrowUpRight />
+                    </Route>
+                  </div>
+                </details>
+              );
+            return (
+              <Route
+                className="row"
+                key={e.id}
+                scroll={false}
+                href={`${e.appId ? `${appUrl(p, e.appId)}&tab=Knowledge` : projectUrl(p)}&entry=${e.id}`}
+              >
+                <FileText />
+                {title}
+                {stamp(e.updatedAt)}
+                <ChevronRight />
+              </Route>
+            );
+          })}
         </div>
       ) : (
-        <Empty>{term ? "No matching entries." : "No knowledge entries yet."}</Empty>
+        <Empty>
+          {term || category !== "All" ? "No matching entries." : "No knowledge entries yet."}
+        </Empty>
+      )}
+      {entries.length > limit && (
+        <button type="button" className="button" onClick={() => more(limit + 60)}>
+          Show more · {entries.length - limit} remaining
+        </button>
       )}
     </>
   );
@@ -286,13 +404,40 @@ export function Suggestions({
   const tabs = ["Open", "Completed", "Ignored"];
   const [status, setStatus] = useQuery("status", tabs);
   const ignored = status === "Ignored";
-  const list = projects
-    .flatMap((p) => suggestions(p).map((s) => ({ p, s })))
+  const [query, filter] = useState("");
+  const term = query.trim().toLowerCase();
+  const matches = projects
+    .flatMap((p) => suggestions(p, actions.rules).map((s) => ({ p, s })))
     .filter(({ s }) => !appId || s.appId === appId)
     .filter(({ s }) => (status === "Completed" ? !!s.completed : ignored ? s.ignored : isOpen(s)));
+  const list = matches.filter(
+    ({ p, s }) =>
+      !term ||
+      [
+        p.name,
+        s.app,
+        s.title,
+        s.body,
+        s.technology,
+        s.ecosystem,
+        s.range,
+        s.requires,
+        s.source,
+        s.completed?.summary,
+        s.completed?.verification,
+      ]
+        .join(" ")
+        .toLowerCase()
+        .includes(term),
+  );
+  const groups = Map.groupBy(list, ({ s }) => s.id);
   return (
     <>
-      {!appId && <Head title="Suggestions" />}
+      {!appId && (
+        <Head title="Suggestions">
+          <Rules projects={projects} actions={actions} />
+        </Head>
+      )}
       <div className="tabs">
         {tabs.map((tab) => (
           <button
@@ -305,78 +450,146 @@ export function Suggestions({
           </button>
         ))}
       </div>
+      {!appId && (!!matches.length || !!query) && (
+        <div className="inventory-overview suggestion-overview spread">
+          <small>
+            {groups.size} {groups.size === 1 ? "suggestion" : "suggestions"} · {list.length}{" "}
+            {list.length === 1 ? "match" : "matches"}
+          </small>
+          <label className="search-field">
+            <Search />
+            <input
+              type="search"
+              aria-label="Filter suggestions"
+              placeholder="Suggestion, project or app"
+              value={query}
+              onChange={(e) => filter(e.target.value)}
+            />
+          </label>
+        </div>
+      )}
       {list.length ? (
         <div className="rows">
-          {list.map(({ p, s }) => (
-            <div key={s.key} className="row suggestion">
-              {s.completed ? <Check /> : <Sparkles />}
-              <div className="grow">
-                <small>
-                  {!appId && (
-                    <>
-                      <Route href={projectUrl(p)}>{p.name}</Route> /{" "}
-                      <Route href={`${appUrl(p, s.appId)}&tab=Suggestions&status=${status}`}>
-                        {s.app}
-                      </Route>{" "}
-                      ·{" "}
-                    </>
-                  )}
-                  {s.technology} {s.range}
-                </small>
-                <strong>{s.title}</strong>
-                {s.completed ? (
-                  <>
-                    <p>{s.completed.summary}</p>
-                    <span className="body-copy">Verified · {s.completed.verification}</span>
-                    <small>Completed by agent · {stamp(s.completed.completedAt)}</small>
-                  </>
-                ) : (
-                  <p>{s.body}</p>
-                )}
-              </div>
-              <button
-                type="button"
-                className="button"
-                onClick={() =>
-                  actions.update({
-                    ...p,
-                    ...(s.completed
-                      ? { completed: p.completed?.filter((c) => c.key !== s.key) }
-                      : {
-                          ignored: ignored
-                            ? p.ignored.filter((k) => k !== s.key)
-                            : [...p.ignored, s.key],
-                        }),
-                  })
-                }
-              >
-                {(ignored || s.completed) && <Undo2 />}
-                {s.completed ? "Reopen" : ignored ? "Restore" : "Ignore"}
-              </button>
-            </div>
-          ))}
+          {Array.from(groups, ([id, group]) => {
+            const rule = group[0].s;
+            return (
+              <section className="rule-group" key={id}>
+                <div className="rule-head">
+                  {rule.completed ? <Check /> : <Sparkles />}
+                  <div className="grow">
+                    <strong>{rule.title}</strong>
+                    <small>
+                      {rule.ecosystem && `${rule.ecosystem} · `}
+                      {rule.technology} {rule.range}
+                      {rule.requires && ` · ${rule.requires}`}
+                      {!appId && ` · ${group.length} ${group.length === 1 ? "app" : "apps"}`}
+                    </small>
+                    <p>{rule.body}</p>
+                    {rule.source && <small>{rule.source}</small>}
+                  </div>
+                </div>
+                {group.map(({ p, s }) => {
+                  const app = p.apps.find((a) => a.id === s.appId);
+                  const version = rule.ecosystem
+                    ? [
+                        ...new Set(
+                          packageVersions(p, s.appId, rule.ecosystem, rule.technology).filter((v) =>
+                            versionMatches(v, rule.range),
+                          ),
+                        ),
+                      ].join(", ")
+                    : app?.stack.find((t) => t.name.toLowerCase() === s.technology.toLowerCase())
+                        ?.version;
+                  return (
+                    <div key={s.key} className="row suggestion">
+                      {!appId && <Emblem cover={p.cover} favicon={app?.favicon ?? p.favicon} />}
+                      <div className="grow">
+                        {!appId && (
+                          <Route href={`${appUrl(p, s.appId)}&tab=Suggestions&status=${status}`}>
+                            {p.name} / {s.app}
+                          </Route>
+                        )}
+                        {version && (
+                          <small>
+                            {s.technology} {version}
+                          </small>
+                        )}
+                        {s.completed && (
+                          <>
+                            <p>{s.completed.summary}</p>
+                            <span className="body-copy">Verified · {s.completed.verification}</span>
+                            <small>Completed by agent · {stamp(s.completed.completedAt)}</small>
+                          </>
+                        )}
+                      </div>{" "}
+                      <button
+                        type="button"
+                        className="button"
+                        onClick={() =>
+                          actions.update({
+                            ...p,
+                            ...(s.completed
+                              ? { completed: p.completed?.filter((c) => c.key !== s.key) }
+                              : {
+                                  ignored: ignored
+                                    ? p.ignored.filter((k) => k !== s.key)
+                                    : [...p.ignored, s.key],
+                                }),
+                          })
+                        }
+                      >
+                        {(ignored || s.completed) && <Undo2 />}
+                        {s.completed ? "Reopen" : ignored ? "Restore" : "Ignore"}
+                      </button>
+                    </div>
+                  );
+                })}
+              </section>
+            );
+          })}
         </div>
       ) : (
-        <Empty>No {status.toLowerCase()} suggestions.</Empty>
+        <Empty>
+          {term ? "No matching suggestions." : `No ${status.toLowerCase()} suggestions.`}
+        </Empty>
       )}
       <p className="hint">
-        Suggestions match recorded versions against built-in rules. Agents only see open
-        suggestions.
+        Rules match each app’s recorded stack and packages. Agents only see open suggestions.
       </p>
     </>
   );
 }
 
-function AppRow({ p, a, showProject = false }: { p: Project; a: App; showProject?: boolean }) {
-  const open = appSuggestions(p, a).filter(isOpen).length;
+function AppRow({
+  p,
+  a,
+  showProject = false,
+  rules,
+}: {
+  p: Project;
+  a: App;
+  showProject?: boolean;
+  rules?: Rule[];
+}) {
+  const open = appSuggestions(p, a, rules).filter(isOpen).length;
   return (
     <div className="app-line">
       <Route className="row" href={appUrl(p, a.id)}>
-        {showProject ? <Emblem cover={p.cover} favicon={p.favicon} /> : <Boxes />}
+        {a.favicon || p.favicon || showProject ? (
+          <Emblem cover={p.cover} favicon={a.favicon ?? p.favicon} />
+        ) : (
+          <Boxes />
+        )}
         <span className="grow">
           <strong>{a.name}</strong>
-          {(showProject || !!a.types?.length) && (
-            <small>{[...(showProject ? [p.name] : []), ...(a.types ?? [])].join(" · ")}</small>
+          {(showProject || !!a.types?.length || a.lifecycle) && (
+            <small>
+              {[
+                ...(showProject ? [p.name] : []),
+                ...(a.types ?? []),
+                ...(a.lifecycle ? [a.lifecycle] : []),
+              ].join(" · ")}
+            </small>
           )}
           <Tags tags={a.stack.map(formatTool)} />
         </span>
@@ -397,7 +610,7 @@ function AppRow({ p, a, showProject = false }: { p: Project; a: App; showProject
   );
 }
 
-export function Apps({ projects }: { projects: Project[] }) {
+export function Apps({ projects, rules }: { projects: Project[]; rules?: Rule[] }) {
   const all = projects.flatMap((p) => p.apps.map((a) => ({ p, a })));
   const types = Array.from(new Set(all.flatMap(({ a }) => a.types ?? []))).sort();
   const [type, setType] = useQuery("type", ["", ...types]);
@@ -409,6 +622,9 @@ export function Apps({ projects }: { projects: Project[] }) {
         [
           p.name,
           a.name,
+          a.source?.repository,
+          a.source?.path,
+          a.lifecycle,
           ...(a.types ?? []),
           ...(a.knowledge ?? []).flatMap((f) => [f.title, f.body]),
           ...a.stack.flatMap((t) => [
@@ -425,7 +641,11 @@ export function Apps({ projects }: { projects: Project[] }) {
     .sort((x, y) => x.p.name.localeCompare(y.p.name) || x.a.name.localeCompare(y.a.name));
   return (
     <>
-      <Head title="Apps" />
+      <Head title="Apps">
+        <small>
+          {items.length} of {all.length}
+        </small>
+      </Head>
       <div className="app-filter">
         <label className="search-field">
           <Search />
@@ -450,7 +670,7 @@ export function Apps({ projects }: { projects: Project[] }) {
       {items.length ? (
         <div className="rows">
           {items.map(({ p, a }) => (
-            <AppRow p={p} a={a} key={a.id} showProject />
+            <AppRow p={p} a={a} key={a.id} showProject rules={rules} />
           ))}
         </div>
       ) : (
@@ -461,6 +681,23 @@ export function Apps({ projects }: { projects: Project[] }) {
 }
 
 export function Technologies({ projects }: { projects: Project[] }) {
+  const [view, setView] = useQuery("tab", ["Stack", "Packages"]);
+  return (
+    <>
+      <Head title="Technologies" />
+      <div className="tabs">
+        {["Stack", "Packages"].map((v) => (
+          <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)}>
+            {v}
+          </button>
+        ))}
+      </div>
+      {view === "Packages" ? <Packages projects={projects} /> : <Stack projects={projects} />}
+    </>
+  );
+}
+
+function Stack({ projects }: { projects: Project[] }) {
   const [term, setTerm] = useState("");
   const items = projects
     .flatMap((p) => p.apps.flatMap((a) => a.stack.map((t) => ({ p, a, t }))))
@@ -481,7 +718,6 @@ export function Technologies({ projects }: { projects: Project[] }) {
     .sort((a, b) => a.t.name.localeCompare(b.t.name));
   return (
     <>
-      <Head title="Technologies" />
       <label className="search-field">
         <Search />
         <input
@@ -493,21 +729,42 @@ export function Technologies({ projects }: { projects: Project[] }) {
       </label>
       {items.length ? (
         <div className="rows">
-          {items.map(({ p, a, t }, i) => (
-            <Route className="row" key={a.id + t.name + String(i)} href={appUrl(p, a.id)}>
-              <Technology name={t.name} />
-              <span className="grow">
-                <strong>
-                  {t.name} {t.version}
-                </strong>
-                <small>
-                  {p.name} / {a.name} {t.category && ` · ${t.category}`}
-                </small>
-              </span>
-              {stamp(t.updatedAt ?? a.updatedAt)}
-              <ArrowUpRight />
-            </Route>
-          ))}
+          {Array.from(
+            Map.groupBy(items, (x) => x.t.name),
+            ([name, group]) => {
+              const versions = Map.groupBy(group, (x) => x.t.version || "Unspecified");
+              const count = new Set(group.map((x) => x.a.id)).size;
+              return (
+                <details key={name} className="tech-group" open={term.trim() ? true : undefined}>
+                  <summary>
+                    <Technology name={name} />
+                    <div className="grow">
+                      <strong>{name}</strong>
+                      <small>{Array.from(versions.keys()).join(" · ")}</small>
+                    </div>
+                    <small>
+                      {count} {count === 1 ? "app" : "apps"}
+                    </small>
+                    <ChevronRight />
+                  </summary>
+                  {Array.from(versions, ([version, apps]) => (
+                    <div key={version} className="tech-version">
+                      <code>{version}</code>
+                      <div className="targets">
+                        {Array.from(new Map(apps.map((x) => [x.a.id, x])).values(), ({ p, a }) => (
+                          <Route key={a.id} href={appUrl(p, a.id)}>
+                            <Emblem cover={p.cover} favicon={a.favicon ?? p.favicon} />
+                            {p.name} / {a.name}
+                            <ArrowUpRight />
+                          </Route>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </details>
+              );
+            },
+          )}
         </div>
       ) : (
         <Empty>No matching technologies.</Empty>
@@ -520,7 +777,7 @@ export function Detail({ project: p, actions }: { project: Project; actions: Act
   const [copied, setCopied] = useState("");
   async function copy() {
     try {
-      await navigator.clipboard.writeText(JSON.stringify(context(p), null, 2));
+      await navigator.clipboard.writeText(JSON.stringify(context(p, actions.rules), null, 2));
       setCopied("Copied");
     } catch {
       setCopied("Copy blocked");
@@ -560,6 +817,7 @@ export function Detail({ project: p, actions }: { project: Project; actions: Act
       <h1>{p.name}</h1>
       <p>{p.description}</p>
       <small>Updated {stamp(p.updatedAt)}</small>
+      <Locations items={p.links} compact />
       <div className="section spread">
         <h2>Apps</h2>
         <Add label="New app" click={() => actions.edit({ kind: "app", project: p })} />
@@ -567,12 +825,14 @@ export function Detail({ project: p, actions }: { project: Project; actions: Act
       {p.apps.length ? (
         <div className="rows">
           {p.apps.map((a) => (
-            <AppRow key={a.id} p={p} a={a} />
+            <AppRow key={a.id} p={p} a={a} rules={actions.rules} />
           ))}
         </div>
       ) : (
         <Empty>Add an app to record its stack and versions.</Empty>
       )}
+      <Repositories projects={[p]} detail />
+      <Services projects={[p]} actions={actions} detail />
       <div className="section spread">
         <h2>Knowledge</h2>
         <Add label="New entry" click={() => actions.edit({ kind: "entry", project: p })} />

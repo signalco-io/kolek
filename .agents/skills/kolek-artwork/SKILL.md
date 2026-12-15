@@ -1,10 +1,10 @@
 ---
 
 name: kolek-artwork
-description: Prepare and set a Kolek project's favicon and cover from a chosen app screenshot using the live MCP integration. Use for project visuals, not general image generation.
+description: Prepare and set Kolek app icons, project favicons and covers from a chosen app screenshot using the live MCP integration. Use for project visuals, not general image generation.
 ---
 
-# Set a project favicon and screenshot
+# Discover app icons and set project artwork
 
 Use a trusted Kolek checkout with its locked dependencies installed. Select the exact project and representative app using `list_projects` and `get_project`. Inspect the artwork flags. Preserve fields the user did not request changing. Replacing a cover changes the project card and banner for the entire project.
 
@@ -25,3 +25,13 @@ node "$helper/upload.mjs" "$PROJECT_ID" "$VERSION" "$ICON_WEBP" "$COVER_WEBP"
 ```
 
 Use a dash as either path to keep that field. Preserve any quotes inside the version. On failure check the latest project before retrying. Verify flags with `get_project` and check cropping, contrast and mobile rendering in Kolek. Images count toward the workspace limit and are omitted from agent reads.
+
+## Icon discovery for an inventory
+
+1. Run the [inventory](../kolek-inventory/SKILL.md) scanner and `list_apps` for the project. Compare the `icons` and `evidence` paths to each app's active build. Check HTML or Next.js metadata and web manifest icons, extension manifests, Android launchers and Play graphics, Apple AppIcon catalogs, Electron builder targets and Windows packaging. Inspect shared branding and generated icon sources. Never run untrusted build scripts from a target.
+2. Select the app's first-party mark. Prefer a transparent or square launcher image at least 64 px wide. Confirm wrappers against their build definitions. If a distinct mark is unavailable, keep the parent fallback. Avoid unrelated package logos and placeholders. Review source files before converting a trusted vector to a local PNG. Use the same `prepare.mjs favicon` command, inspect the result at small sizes, then call `set_app_favicon` with the exact app and project IDs and fresh version. Never overwrite an existing custom image without authorization.
+3. For an app icon only, supply the extra final app ID to the uploader and a dash for the cover. Read back `hasFavicon` with `get_app`. Check the app list and both themes. Keep the project cover intact.
+
+```sh
+node "$helper/upload.mjs" "$PROJECT_ID" "$VERSION" "$ICON_WEBP" - "$APP_ID"
+```

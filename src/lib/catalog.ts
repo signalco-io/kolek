@@ -1,4 +1,6 @@
 import satisfies from "semver/functions/satisfies.js";
+import subset from "semver/ranges/subset.js";
+import validRange from "semver/ranges/valid.js";
 import { z } from "zod";
 
 export const covers = ["forest", "mesa", "coast", "orbit", "fields", "tide"] as const;
@@ -8,7 +10,7 @@ export type Category = (typeof categories)[number];
 
 // A safety net for common pasted credentials, not a way to make secrets safe.
 const credentials =
-  /klk_(?:seed_[\w-]{43}|[a-f0-9]{64}\.[\w-]{43})|-----BEGIN [\w ]*PRIVATE KEY-----|\b(?:gh[pousr]_|github_pat_|sk[-_](?:live_|test_|proj-)?|AKIA|ASIA|xox[baprs]-)[a-zA-Z0-9_-]{12,}|\bbearer\s+\S+|\b\w+:\/\/[^\s/]*@|\b(?:password|passwd|secret|token|api[-_ ]?key|authorization|access[-_ ]?key|client[-_ ]?secret|database_url|signature|sig)["']?\s*[:=]\s*\S+|\beyJ[\w-]+\.[\w-]+\.[\w-]+/i;
+  /klk_(?:seed_[\w-]{43}|[a-f0-9]{64}\.[\w-]{43})|-----BEGIN [\w ]*PRIVATE KEY-----|\b(?:gh[pousr]_|github_pat_|glpat-|AIza|sk[-_](?:live_|test_|proj-)?|AKIA|ASIA|xox[baprs]-)[a-zA-Z0-9_-]{12,}|\bbearer\s+\S+|\b\w+:\/\/[^\s/]*@|\b(?:password|passwd|secret|token|api[-_ ]?key|authorization|access[-_ ]?key|client[-_ ]?secret|accountkey|sharedaccesssignature|database_url|signature|sig)["']?\s*[:=]\s*\S+|\beyJ[\w-]+\.[\w-]+\.[\w-]+/i;
 export const safe = (max: number) =>
   z
     .string()
@@ -37,13 +39,6 @@ export const tool = z.object({
   category: name.optional(),
   knowledge,
   updatedAt: z.iso.datetime().optional(),
-});
-const app = z.object({
-  ...dated,
-  name,
-  types: labels.optional(),
-  knowledge,
-  stack: z.array(tool).max(64),
 });
 const entry = z.object({
   ...dated,
@@ -126,11 +121,241 @@ function thumbnail(max: number, width: number, height: number) {
 }
 export const favicon = thumbnail(4096, 64, 64);
 export const screenshot = thumbnail(32768, 960, 420);
+// No signed URLs, credentials, query strings, protocols that can execute code
+// or remote image loads. Dynamic host conventions belong in the notes.
+export const destination = safe(420).refine((raw) => {
+  // The official Play Store uses its package ID as the only identifier.
+  if (
+    /^https:\/\/play\.google\.com\/store\/apps\/details\?id=[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+$/.test(
+      raw,
+    )
+  )
+    return true;
+  if (!/^https?:\/\//i.test(raw) || /[\\\s?#@%{}<>]/.test(raw)) return false;
+  try {
+    const url = new URL(raw);
+    const local =
+      ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) ||
+      url.hostname.endsWith(".localhost");
+    return (url.protocol === "https:" || local) && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}, "Use a public HTTPS link or localhost without credentials, parameters or fragments.");
+export const linkInput = z
+  .strictObject({
+    environment: name,
+    label: name.optional(),
+    url: destination.optional(),
+    notes: safe(500).pipe(z.string().min(1)).optional(),
+  })
+  .refine((l) => !!(l.url || l.notes), "Add a URL or describe how to find it.");
+export const locations = z.array(linkInput).max(24);
+const links = z
+  .array(linkInput.safeExtend({ updatedAt: z.iso.datetime() }))
+  .max(24)
+  .optional();
+export type LocationInfo = NonNullable<z.infer<typeof links>>[number];
+export function stampLinks(
+  input: z.infer<typeof locations> | undefined,
+  now: string,
+  old?: LocationInfo[],
+) {
+  return input?.map(
+    (link) =>
+      old?.find(
+        (x) =>
+          x.environment === link.environment &&
+          x.label === link.label &&
+          x.url === link.url &&
+          x.notes === link.notes,
+      ) ?? { ...link, updatedAt: now },
+  );
+}
+// Bind evidence to a Git revision, never to a local checkout or a credentialed URL.
+export const repositoryName = safe(160).pipe(
+  z.string().regex(/^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/(?!\.{1,2}$)[A-Za-z0-9_.-]{1,100}$/),
+);
+export const sourcePath = safe(320).refine(
+  (p) =>
+    p === "." ||
+    (p
+      .split("/")
+      .every(
+        (part) =>
+          part &&
+          part !== "." &&
+          part !== ".." &&
+          !/^(?:\.env(?:\..*)?|\.git|\.npmrc|\.netrc|\.pypirc|\.ssh|\.aws|credentials(?:\.json)?|id_(?:rsa|ed25519)|.*\.(?:tfstate|tfvars|pem|pfx|key|p12|jks|keystore)(?:\..*)?)$/i.test(
+            part,
+          ),
+      ) &&
+      !/[:\\?#%<>\p{Cc}]/u.test(p)),
+  "Use a repository-relative path without credentials.",
+);
+export const repoInfo = z.strictObject({
+  fullName: repositoryName,
+  defaultBranch: safe(180).pipe(z.string().regex(/^[\w./-]+$/)),
+  visibility: z.enum(["public", "private", "internal"]),
+  fork: z.boolean().optional(),
+  archived: z.boolean().optional(),
+  activity: z
+    .strictObject({
+      year: z.number().int().min(2008).max(9999),
+      kinds: z.array(name).min(1).max(16),
+      lastActivityAt: z.iso.datetime().optional(),
+    })
+    .optional(),
+});
+export const coverage = z.enum(["source", "partial", "metadata"]);
+const revision = z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/);
+export const scanInput = z.strictObject({
+  revision,
+  coverage,
+  summary: safe(800).pipe(z.string().min(1)),
+  limitations: safe(800).pipe(z.string().min(1)).optional(),
+  paths: z.array(sourcePath).max(128).optional(),
+});
+const scanRecord = scanInput.extend({
+  checkedAt: z.iso.datetime(),
+  added: z.number().int().nonnegative(),
+  changed: z.number().int().nonnegative(),
+  removed: z.number().int().nonnegative(),
+});
+export const packageName = safe(180).pipe(z.string().regex(/^[a-zA-Z0-9_@][a-zA-Z0-9._+/@-]*$/));
+export const resolution = z.enum(["locked", "declared", "workspace", "unknown"]);
+export const dependencyInput = z
+  .strictObject({
+    name: packageName,
+    alias: packageName.optional(),
+    scope: name,
+    version: safe(72).pipe(
+      z
+        .string()
+        .regex(
+          /^(?:v?\d+(?:\.\d+){0,3}(?:-[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)?(?:\+[a-zA-Z0-9.-]+)?)?$/,
+        ),
+    ),
+    resolution,
+    constraint: safe(96)
+      .pipe(z.string().regex(/^[v\dXx .*|~^<>=,-]+$/))
+      .optional(),
+  })
+  .refine(
+    (p) => !!p.version === (p.resolution === "locked" || p.resolution === "declared"),
+    "Use an exact numeric version for locked and declared dependencies only.",
+  );
+export const scanManifest = z
+  .strictObject({
+    path: sourcePath,
+    ecosystem: name,
+    lockfile: sourcePath.optional(),
+    appIds: z.array(id).max(128).optional(),
+    dependencies: z.array(dependencyInput).max(1000),
+  })
+  .refine(
+    (m) =>
+      new Set(m.dependencies.map((d) => `${d.scope}\n${d.alias ?? d.name}`)).size ===
+        m.dependencies.length &&
+      new Set(m.appIds).size === (m.appIds?.length ?? 0) &&
+      m.dependencies.every((d) => d.resolution !== "locked" || !!m.lockfile),
+    "Check duplicate dependencies, linked apps and lockfile evidence.",
+  );
+// A scanner emits files and dependencies without app assignments.
+// Omission preserves reviewed links. An explicit [] is a deliberate unlink.
+export const manifestInput = scanManifest.safeExtend({ appIds: z.array(id).max(128) });
+const manifest = manifestInput.safeExtend({ updatedAt: z.iso.datetime(), revision });
+const repository = repoInfo.extend({
+  scans: z.array(scanRecord).min(1).max(12),
+  manifests: z.array(manifest).max(256),
+});
+const repositories = z.array(repository).max(100).optional();
+export type Repository = z.infer<typeof repository>;
+export type Manifest = z.infer<typeof manifest>;
+export const appSource = z.strictObject({ repository: repositoryName, path: sourcePath });
+export function manifestsFor(p: { repositories?: Repository[] }, appId?: string) {
+  return (p.repositories ?? []).flatMap((r) =>
+    r.manifests
+      .filter((m) => !appId || m.appIds.includes(appId))
+      .map((m) => ({ repository: r.fullName, manifest: m })),
+  );
+}
+export function packageVersions(
+  p: { repositories?: Repository[] },
+  appId: string,
+  ecosystem: string,
+  packageName: string,
+) {
+  return manifestsFor(p, appId)
+    .filter(({ manifest: m }) => sameTech(m.ecosystem, ecosystem))
+    .flatMap(({ manifest: m }) =>
+      m.dependencies.filter((d) => d.name === packageName).map((d) => d.version),
+    );
+}
+
+export const versionRange = safe(64).refine(
+  (v) => !!v && validRange(v) !== null,
+  "Enter a semver range or * for all versions.",
+);
+export const ruleInput = z
+  .strictObject({
+    title: name,
+    body: safe(1200).pipe(z.string().min(1)),
+    technology: safe(180).pipe(z.string().min(1)),
+    ecosystem: name.optional(),
+    range: versionRange,
+    requires: name.optional(),
+    source: safe(250).pipe(z.string().min(1)).optional(),
+  })
+  .refine(
+    (r) =>
+      r.ecosystem
+        ? packageName.safeParse(r.technology).success
+        : name.safeParse(r.technology).success,
+    "Check the technology or registry package name.",
+  );
+const customRule = ruleInput.safeExtend({
+  id,
+  updatedAt: z.iso.datetime(),
+  archived: z.boolean().optional(),
+});
+export type Rule = z.infer<typeof customRule>;
+export type Proposal = z.infer<typeof ruleInput>;
+export const lifecycle = z.enum(["active", "maintenance", "experimental", "archived", "retired"]);
+const app = z.object({
+  lifecycle: lifecycle.optional(),
+  ...dated,
+  name,
+  types: labels.optional(),
+  source: appSource.optional(),
+  knowledge,
+  favicon: favicon.optional(),
+  links,
+  stack: z.array(tool).max(64),
+});
+export const serviceInput = z.strictObject({
+  name,
+  category: name,
+  purpose: safe(1000).pipe(z.string().min(1)),
+  access: safe(600).pipe(z.string().min(1)),
+  source: safe(250).pipe(z.string().min(1)),
+  url: destination.optional(),
+  appIds: z
+    .array(id)
+    .max(128)
+    .refine((ids) => new Set(ids).size === ids.length, "Duplicate app references."),
+});
+const service = serviceInput.extend(dated);
+const services = z.array(service).max(128).optional();
+export type Service = z.infer<typeof service>;
 const project = z
   .object({
     ...dated,
     name,
     description: safe(150),
+    services,
+    repositories,
+    links,
     cover: z.enum(covers),
     pinned: z.boolean(),
     apps: z.array(app),
@@ -141,6 +366,21 @@ const project = z
     screenshot: screenshot.optional(),
   })
   .refine((p) => {
+    const apps = new Set(p.apps.map((a) => a.id));
+    return (
+      p.apps.every(
+        (a) =>
+          !a.source ||
+          p.repositories?.some((r) => sameTech(r.fullName, a.source?.repository ?? "")),
+      ) &&
+      (p.repositories ?? []).every(
+        (r) =>
+          new Set(r.manifests.map((m) => m.path)).size === r.manifests.length &&
+          r.manifests.every((m) => m.appIds.every((i) => apps.has(i))),
+      )
+    );
+  }, "Check the app source, manifest paths and linked apps.")
+  .refine((p) => {
     const keys = p.completed?.map((c) => c.key) ?? [];
     return (
       new Set(keys).size === keys.length &&
@@ -148,16 +388,38 @@ const project = z
     );
   }, "Invalid suggestion decision")
   .refine(
+    (p) =>
+      p.services?.every((s) => s.appIds.every((id) => p.apps.some((a) => a.id === id))) ?? true,
+    "Unknown app in service.",
+  )
+  .refine(
     (p) => p.entries.every((e) => !e.appId || p.apps.some((a) => a.id === e.appId)),
     "Unknown app",
   );
 export const catalog = z
-  .object({ version: z.literal(1), sample: z.boolean(), projects: z.array(project) })
+  .object({
+    version: z.literal(1),
+    sample: z.boolean(),
+    projects: z.array(project),
+    rules: z.array(customRule).max(200).optional(),
+  })
+  .refine(
+    ({ rules = [] }) =>
+      new Set([...builtIns, ...rules].map((r) => r.id)).size === builtIns.length + rules.length,
+    "Duplicate suggestion IDs",
+  )
+  .refine(({ projects }) => {
+    const names = projects.flatMap((p) =>
+      (p.repositories ?? []).map((r) => r.fullName.toLowerCase()),
+    );
+    return new Set(names).size === names.length;
+  }, "A repository can only belong to one project.")
   .refine(({ projects }) => {
     const ids = projects.flatMap((p) => [
       p.id,
       ...p.apps.map((a) => a.id),
       ...p.entries.map((e) => e.id),
+      ...(p.services ?? []).map((s) => s.id),
     ]);
     return new Set(ids).size === ids.length;
   }, "Duplicate IDs");
@@ -166,6 +428,34 @@ export type App = z.infer<typeof app>;
 export type Entry = z.infer<typeof entry>;
 export type Catalog = z.infer<typeof catalog>;
 export type Tool = z.infer<typeof tool>;
+export function observations(app: App) {
+  return [
+    ...(app.knowledge ?? []).map((o) => ({ ...o, technology: undefined })),
+    ...app.stack.flatMap((t) => (t.knowledge ?? []).map((o) => ({ ...o, technology: t.name }))),
+  ].map((o) => ({ ...o, appId: app.id, category: "Finding" as const }));
+}
+
+export function projectMatches(p: Project, query: string) {
+  const term = query.trim().toLowerCase();
+  if (!term) return true;
+  return (
+    [
+      p.name,
+      p.description,
+      ...p.apps.flatMap((a) => [a.name, ...(a.types ?? []), ...a.stack.map((t) => t.name)]),
+      ...p.entries.map((e) => e.title),
+      ...(p.repositories ?? []).map((r) => r.fullName),
+      ...(p.services ?? []).map((s) => s.name),
+    ].some((v) => v.toLowerCase().includes(term)) ||
+    p.repositories?.some((r) =>
+      r.manifests.some((m) =>
+        m.dependencies.some(
+          (d) => d.name.toLowerCase().includes(term) || d.alias?.toLowerCase().includes(term),
+        ),
+      ),
+    )
+  );
+}
 
 // Replace the selected stack while keeping observations on retained packages.
 export function mergeStack(previous: Tool[], incoming: Tool[], now: string) {
@@ -203,7 +493,7 @@ export function technologies(p: Project) {
   return [...new Set(p.apps.flatMap((a) => a.stack.map((t) => t.name)))];
 }
 
-const rules = [
+const builtIns: (Proposal & { id: string })[] = [
   {
     id: "cache-v1",
     technology: "Next.js",
@@ -226,62 +516,139 @@ const rules = [
     body: "Test the largest image at mobile and desktop widths. Compare delivered bytes before and after adding responsive sources.",
   },
 ];
-export function appSuggestions(p: Project, a: App) {
-  return rules
-    .filter(
-      (r) =>
-        p.completed?.some((c) => c.key === `${a.id}/${r.id}`) ||
-        a.stack.some(
-          (t) =>
-            t.name.toLowerCase() === r.technology.toLowerCase() && satisfies(t.version, r.range),
-        ),
-    )
-    .map((rule) => {
-      const key = `${a.id}/${rule.id}`;
-      const completed = p.completed?.find((c) => c.key === key);
-      return {
-        ...rule,
-        key,
-        appId: a.id,
-        app: a.name,
-        ignored: p.ignored.includes(key),
-        ...(completed ? { completed } : {}),
-      };
-    });
+// A provider setting such as 22.x describes an interval. Match it only
+// when the whole interval satisfies the rule. Unknown versions match * only.
+export function versionMatches(label: string, range: string) {
+  if (range === "*") return true;
+  if (!label) return false;
+  if (satisfies(label, range)) return true;
+  return (
+    /^v?\d+(?:\.(?:\d+|[xX*])){0,2}$/.test(label) && !!validRange(label) && subset(label, range)
+  );
 }
-export function suggestions(p: Project) {
-  return p.apps.flatMap((a) => appSuggestions(p, a));
+export function sameTech(a: string, b: string) {
+  return a.toLowerCase() === b.toLowerCase();
 }
-export function appContext(p: Project, a: App) {
-  return {
-    ...a,
-    entries: p.entries.filter((e) => e.appId === a.id),
-    suggestions: appSuggestions(p, a).filter(isOpen),
-  };
+export function applies(
+  rule: Proposal,
+  app: Pick<App, "stack" | "lifecycle"> & { id?: string },
+  project?: Pick<Project, "repositories">,
+) {
+  return (
+    app.lifecycle !== "retired" &&
+    app.lifecycle !== "archived" &&
+    (!rule.requires || app.stack.some((t) => sameTech(t.name, rule.requires ?? ""))) &&
+    (rule.ecosystem
+      ? !!(
+          app.id &&
+          project &&
+          packageVersions(project, app.id, rule.ecosystem, rule.technology).some((v) =>
+            versionMatches(v, rule.range),
+          )
+        )
+      : app.stack.some(
+          (t) => sameTech(t.name, rule.technology) && versionMatches(t.version, rule.range),
+        ))
+  );
+}
+export function duplicateRule(rules: Rule[] | undefined, input: Proposal) {
+  return [...builtIns, ...(rules ?? [])].find(
+    (r) =>
+      sameTech(r.title, input.title) &&
+      sameTech(r.ecosystem ?? "", input.ecosystem ?? "") &&
+      (r.ecosystem
+        ? r.technology === input.technology
+        : sameTech(r.technology, input.technology)) &&
+      sameTech(r.requires ?? "", input.requires ?? "") &&
+      validRange(r.range) === validRange(input.range),
+  );
+}
+export function appSuggestions(p: Project, a: App, rules: Rule[] = []) {
+  return [...builtIns, ...rules].flatMap((rule) => {
+    const key = `${a.id}/${rule.id}`;
+    const completed = p.completed?.find((c) => c.key === key);
+    const ignored = p.ignored.includes(key);
+    if (!completed && (("archived" in rule && rule.archived) || !applies(rule, a, p))) return [];
+    return [
+      { ...rule, key, appId: a.id, app: a.name, ignored, ...(completed ? { completed } : {}) },
+    ];
+  });
+}
+export function suggestions(p: Project, rules: Rule[] = []) {
+  return p.apps.flatMap((a) => appSuggestions(p, a, rules));
 }
 export function isOpen(s: ReturnType<typeof suggestions>[number]) {
   return !s.ignored && !s.completed;
 }
-export function context(p: Project) {
-  const { id, name, description, updatedAt, apps, entries } = p;
+function agentMatch({
+  ignored: _ignored,
+  completed: _completed,
+  ...rule
+}: ReturnType<typeof suggestions>[number]) {
+  return { ...rule, ignored: false as const };
+}
+function publicApp({ favicon, ...app }: App) {
+  return { ...app, hasFavicon: !!favicon };
+}
+export function appEvidence(p: Pick<Project, "repositories">, a: Pick<App, "source" | "id">) {
+  const repository = p.repositories?.find((r) => sameTech(r.fullName, a.source?.repository ?? ""));
+  return {
+    ...(repository
+      ? {
+          repository: {
+            fullName: repository.fullName,
+            defaultBranch: repository.defaultBranch,
+            visibility: repository.visibility,
+            latest: repository.scans[0],
+          },
+        }
+      : {}),
+    manifests: manifestsFor(p, a.id).map(
+      ({ repository, manifest: { dependencies, appIds: _apps, ...m } }) => ({
+        repository,
+        ...m,
+        packageCount: dependencies.length,
+      }),
+    ),
+  };
+}
+export function appContext(p: Project, a: App, rules?: Rule[]) {
+  return {
+    ...publicApp(a),
+    ...appEvidence(p, a),
+    services: p.services?.filter((s) => s.appIds.includes(a.id)) ?? [],
+    entries: p.entries.filter((e) => e.appId === a.id),
+    suggestions: appSuggestions(p, a, rules).filter(isOpen).map(agentMatch),
+  };
+}
+export function context(p: Project, rules?: Rule[]) {
+  const { id, name, description, updatedAt, apps, entries, links } = p;
   return {
     id,
     name,
     description,
     updatedAt,
-    apps,
+    apps: apps.map(publicApp),
     entries,
-    suggestions: suggestions(p).filter(isOpen),
+    ...(links ? { links } : {}),
+    ...(p.services ? { services: p.services } : {}),
+    ...(p.repositories ? { repositories: p.repositories } : {}),
+    suggestions: suggestions(p, rules).filter(isOpen).map(agentMatch),
   };
 }
 export function agentSnapshot(data: Catalog) {
-  return { version: 1, sample: data.sample, projects: data.projects.map(context) };
+  return {
+    version: 1 as const,
+    sample: data.sample,
+    projects: data.projects.map((p) => context(p, data.rules)),
+  };
 }
 
 // Validate the exported format at the local tool boundary. Strip unknown fields.
 const exportedSuggestion = z.object({
   id,
-  technology: name,
+  technology: safe(180),
+  ecosystem: name.optional(),
   range: safe(64),
   title: name,
   body: safe(4000),
@@ -289,6 +656,10 @@ const exportedSuggestion = z.object({
   app: name,
   appId: id.optional(),
   ignored: z.literal(false),
+  requires: name.optional(),
+  source: safe(250).optional(),
+  updatedAt: z.iso.datetime().optional(),
+  archived: z.literal(false).optional(),
 });
 export const snapshotSchema = z.object({
   version: z.literal(1),
@@ -298,7 +669,10 @@ export const snapshotSchema = z.object({
       ...dated,
       name,
       description: safe(150),
-      apps: z.array(app),
+      services,
+      repositories,
+      links,
+      apps: z.array(app.omit({ favicon: true }).extend({ hasFavicon: z.boolean().optional() })),
       entries: z.array(entry),
       suggestions: z.array(exportedSuggestion),
     }),

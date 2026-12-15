@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
+import { gunzipSync, gzipSync } from "node:zlib";
 import { type Container, CosmosClient } from "@azure/cosmos";
 import { ClientAssertionCredential } from "@azure/identity";
 import { BlobServiceClient, type ContainerClient } from "@azure/storage-blob";
@@ -30,8 +31,31 @@ function handle(error: unknown): never {
   if (code === 412 || code === 409) throw conflict();
   throw error;
 }
+// Only the catalog payload is compressed. Owner, record ID and ETag remain
+// Cosmos fields. Reads support the original uncompressed representation.
+export const maxCatalogBytes = 3.5 * 1024 * 1024;
+function encode(record: RecordData): RecordData {
+  if (record.id !== "catalog") return record;
+  const { data, ...header } = record;
+  const json = JSON.stringify(data);
+  const bytes = Buffer.byteLength(json);
+  if (bytes > maxCatalogBytes) throw new Problem(413, "The workspace exceeds 3.5 MiB.");
+  if (bytes < 384 * 1024) return record;
+  const gzip = gzipSync(json, { level: 4 }).toString("base64");
+  if (gzip.length > 1900 * 1024)
+    throw new Problem(413, "The compressed inventory is too large. Reduce artwork before saving.");
+  return { ...header, encoding: "gzip-base64", payload: gzip };
+}
 function stored(item: Document | undefined): Document {
   if (!item?._etag) throw new Error("Missing record");
+  if (item.id === "catalog" && item.encoding === "gzip-base64") {
+    const { payload, encoding: _encoding, ...header } = item;
+    if (typeof payload !== "string") throw new Error("Missing workspace payload.");
+    const json = gunzipSync(Buffer.from(payload, "base64"), {
+      maxOutputLength: maxCatalogBytes,
+    }).toString("utf8");
+    return { ...header, data: JSON.parse(json) };
+  }
   return item;
 }
 
@@ -42,7 +66,8 @@ export function azureStore(records: Container, backups: ContainerClient): Store 
   return {
     async read(owner, id) {
       try {
-        return (await records.item(id, owner).read<Document>()).resource;
+        const item = (await records.item(id, owner).read<Document>()).resource;
+        return item ? stored(item) : undefined;
       } catch (err) {
         if ((err as { code?: number }).code === 404) return;
         throw err;
@@ -50,7 +75,7 @@ export function azureStore(records: Container, backups: ContainerClient): Store 
     },
     async create(record) {
       try {
-        return stored((await records.items.create<Document>(record as Document)).resource);
+        return stored((await records.items.create<Document>(encode(record) as Document)).resource);
       } catch (err) {
         return handle(err);
       }
@@ -59,9 +84,11 @@ export function azureStore(records: Container, backups: ContainerClient): Store 
       try {
         return stored(
           (
-            await records.item(record.id, record.ownerId).replace<Document>(record as Document, {
-              accessCondition: { type: "IfMatch", condition: etag },
-            })
+            await records
+              .item(record.id, record.ownerId)
+              .replace<Document>(encode(record) as Document, {
+                accessCondition: { type: "IfMatch", condition: etag },
+              })
           ).resource,
         );
       } catch (err) {

@@ -7,15 +7,19 @@ import {
   covers,
   type Entry,
   formatTool,
+  lifecycle,
   mergeStack,
   type Project,
   parseStack,
+  type Service,
 } from "../lib/catalog";
 import { Dialog } from "./dialog";
 import { Scenery } from "./identity";
+import { LocationsEditor, readLinks } from "./locations";
 import { FindingsEditor, readFindings } from "./observations";
 
 export type EditorState =
+  | { kind: "service"; project: Project; item?: Service }
   | { kind: "project"; project?: Project }
   | { kind: "app"; project: Project; item?: App }
   | { kind: "dependency"; project: Project; item: App; index: number }
@@ -25,7 +29,7 @@ export function Editor({
   close,
   save,
 }: {
-  state: EditorState;
+  state: Exclude<EditorState, { kind: "service" }>;
   close: () => void;
   save: (value: Project | null) => Promise<void>;
 }) {
@@ -38,6 +42,7 @@ export function Editor({
   const [confirm, setConfirm] = useState(false);
   const app = state.kind === "app" ? state.item : undefined;
   const dep = state.kind === "dependency" ? state.item.stack[state.index] : undefined;
+  const [appIcon, setAppIcon] = useState(app?.favicon);
   const note = state.kind === "entry" ? state.item : undefined;
   const [error, setError] = useState("");
   const linked = app && p?.entries.some((e) => e.appId === app.id);
@@ -83,6 +88,23 @@ export function Editor({
           entries: p.entries
             .filter((e) => e.id !== item?.id)
             .map((e) => (e.appId === item?.id ? { ...e, appId: null, updatedAt: now } : e)),
+          repositories: app
+            ? p.repositories?.map((r) => ({
+                ...r,
+                manifests: r.manifests.map((m) =>
+                  m.appIds.includes(app.id)
+                    ? { ...m, updatedAt: now, appIds: m.appIds.filter((i) => i !== app.id) }
+                    : m,
+                ),
+              }))
+            : p.repositories,
+          services: app
+            ? p.services?.map((s) =>
+                s.appIds.includes(app.id)
+                  ? { ...s, appIds: s.appIds.filter((id) => id !== app.id), updatedAt: now }
+                  : s,
+              )
+            : p.services,
           completed: p.completed?.filter((c) => !c.key.startsWith(`${item?.id}/`)),
           ignored: p.ignored.filter((k) => !k.startsWith(`${item?.id}/`)),
         });
@@ -93,6 +115,7 @@ export function Editor({
           ...base,
           name,
           description: field("description"),
+          links: readLinks(form, p?.links, now),
           cover,
           apps: p?.apps ?? [],
           entries: p?.entries ?? [],
@@ -110,9 +133,13 @@ export function Editor({
         );
         const stack = mergeStack(app?.stack ?? [], parseStack(field("stack")), now);
         const next = {
+          ...app,
           ...base,
           name,
           types,
+          lifecycle: field("lifecycle") ? lifecycle.parse(field("lifecycle")) : undefined,
+          links: readLinks(form, app?.links, now),
+          favicon: appIcon,
           knowledge: readFindings(form, app?.knowledge, now),
           stack,
         };
@@ -200,6 +227,7 @@ export function Editor({
                     defaultValue={p?.description}
                   />
                 </label>
+                <LocationsEditor items={p?.links} />
                 <fieldset>
                   <legend>Cover</legend>
                   {art.screenshot && (
@@ -248,6 +276,20 @@ export function Editor({
                   <small>Separate platforms and app types with commas.</small>
                 </label>
                 <label>
+                  Lifecycle
+                  <select name="lifecycle" defaultValue={app?.lifecycle ?? ""}>
+                    <option value="">Unspecified</option>
+                    {lifecycle.options.map((v) => (
+                      <option key={v} value={v}>
+                        {v}
+                      </option>
+                    ))}
+                  </select>
+                  <small>
+                    Archived and retired apps keep their history and stop receiving suggestions.
+                  </small>
+                </label>
+                <label>
                   Technologies and versions
                   <textarea
                     rows={4}
@@ -260,6 +302,12 @@ export function Editor({
                     observations.
                   </small>
                 </label>
+                {appIcon && (
+                  <button type="button" className="button" onClick={() => setAppIcon(undefined)}>
+                    Remove app icon
+                  </button>
+                )}
+                <LocationsEditor items={app?.links} />
                 <FindingsEditor items={app?.knowledge} />
               </>
             )}

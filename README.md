@@ -7,12 +7,13 @@
 
 Kolek keeps a project's apps, stack, infrastructure notes and decisions together. Choose **Create account** to register a passkey on a configured host, or **Sign in with passkey** to reopen your workspace. The Signalco installation uses invitations.
 
-- Group related apps in a project. Use **Apps** to search across projects and filter by any classification in the inventory. An app can have several, such as Mobile and iOS.
-- Open an app to review its stack by category, scoped notes and suggestions. Expand a dependency to edit its version, category and sourced observations. **Edit app** lets you change classifications, the stack list and app-wide findings. Categories and observations are free text, so agents can describe new framework features as they appear.
-- Record observed versions, for example `Next.js@16.5.1, React@19.3.1, Vercel`. Search **Technologies** to find every app using a package.
-- Keep design decisions, prompts, skills and infrastructure access procedures at the project or app level. Each project, app and entry records its last update.
-- Use the **Suggestions** tab on an app or review all apps together in the sidebar. Ignoring a suggestion affects only that app and rule. Restore it from **Ignored**. Review agent results and verification in **Completed**, where you can reopen an item.
-- Connect an agent to [live MCP](docs/mcp.md) with read-only or edit access. Use the [Kolek skills](docs/mcp.md#agent-skills) to inventory an app, set project artwork and complete suggestions. You can also copy project context or export a snapshot.
+- Group related apps, scripts, libraries and infrastructure under one project. Add one or more repositories. Open a project’s links to visit an app or check its staging, preview and local conventions.
+- Use **Apps** to search across projects by platform, technology or finding. Each app has its own lifecycle, source path, icon, links, categorized stack, knowledge and decisions.
+- Use **Repositories** for revision history, scan dates, evidence, coverage gaps and per-scan changes. The oldest checks appear first. **Technologies** groups stack items by name and version. Switch to **Packages** for direct declarations, dependency scope, requested versions and lockfile evidence.
+- **Services** records which apps use a provider, its purpose, how to request access and where the evidence came from. Store reusable instructions and design guidance in **Knowledge**. Keep observed provider versions separate from client libraries and local tooling.
+- Preview a rule for a stack item or a package in **Suggestions**. A rule can cover multiple projects. Ignore or restore a match for one app. Review an agent’s result and verification under **Completed**, where you can reopen an item.
+- Connect an agent to [live MCP](docs/mcp.md) with read-only or edit access. Choose **Add or update with AI** to copy a prompt for the [Kolek skills](docs/mcp.md#agent-skills), select a saved prompt or add your own instructions. Agents can refresh a repository, prepare artwork and verify improvements without putting source code in the workspace.
+- The appearance follows your system by default. Choose light or dark for a browser-specific override.
 
 ## Where your data lives
 
@@ -51,6 +52,6 @@ pnpm test:e2e
 
 ## Scope
 
-Inventory discovery runs on demand through an agent. The three built-in improvement rules match recorded versions. Team sharing, scheduled scanning and live CVE feeds are future work. See the [architecture notes](docs/hosting.md) for the intended boundaries.
+Inventory discovery runs on demand. An external agent can [check for stale scans](docs/mcp.md#refresh-a-repository), investigate a published advisory or optimization and propose a reusable rule. Kolek evaluates saved rules when the inventory is read. It runs no crawler, background worker or live advisory feed. See the [architecture notes](docs/hosting.md) for the intended boundaries.
 
 Released under [AGPL-3.0-only](LICENSE).

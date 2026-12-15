@@ -1,11 +1,15 @@
 import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
+import satisfies from "semver/functions/satisfies.js";
 import valid from "semver/functions/valid.js";
+import validRange from "semver/ranges/valid.js";
 import { parseAllDocuments } from "yaml";
 
 const ignore = new Set([
   "node_modules",
   "vendor",
+  "vendor-prod",
+  "bower_components",
   "dist",
   "target",
   "build",
@@ -28,13 +32,18 @@ const infrastructure = [
   [/^azure-pipelines\.ya?ml$/i, "Azure Pipelines"],
 ];
 const manifests =
-  /^(package\.json|pyproject\.toml|go\.mod|Cargo\.toml|requirements\.txt|build\.gradle(?:\.kts)?|[^/]+\.csproj|pubspec\.yaml|Package\.swift)$/;
-const icon = /^(favicon|apple-touch-icon|icon)(-\d+x\d+)?\.(svg|png|ico|webp)$/i;
+  /^(pom\.xml|composer\.json|\.terraform\.lock\.hcl|package\.json|pyproject\.toml|go\.mod|Cargo\.toml|requirements(?:-[\w.-]+)?\.txt|build\.gradle(?:\.kts)?|[^/]+\.csproj|pubspec\.yaml|Package\.swift)$/;
+// Report candidate paths only. The agent checks the active manifest and build
+// targets before choosing an image, especially for wrappers and generated icons.
+const icon =
+  /^(?:(?:favicon|apple-touch-icon|android-chrome|icon|app[-_]?icon|play-icon|ic_launcher|launcher[-_]icon|touch|mark)(?:[-_]?(?:\d+(?:x\d+)?|foreground|round|maskable|monochrome))?\.(?:png|webp|svg|ico|icns|xml|tsx|jsx)|appicon\.appiconset\/contents\.json)$/i;
+const evidencePath =
+  /^(?:AndroidManifest\.xml|Info\.plist|electron-builder\.(?:yaml|json|yml|[cm]?[jt]s)|(?:app-registry|dev|dev-with-proxy|desktop-apps|run-app-command|vite\.config|manifest|vercel|next\.config)\.[cm]?[jt]s|(?:development|deployment|local-development)\.md)$/i;
 
 export function scan(root) {
   root = resolve(root);
   const path = (file) => relative(root, file).split(sep).join("/") || ".";
-  /** @type {{manifests: {file:string,manager?:{name:string,version:string,pinned:boolean},packages?:{name:string,group:string,version:string,source:string}[]}[],infrastructure:{file:string,provider:string}[],icons:string[],evidence:string[],warnings:string[]}} */
+  /** @type {{manifests: {file:string,manager?:{name:string,version:string,pinned:boolean},packages?:{name:string,group:string,version:string,source:string,constraint?:string,workspace?:boolean,alias?:string}[]}[],infrastructure:{file:string,provider:string}[],icons:string[],evidence:string[],warnings:string[]}} */
   const report = { manifests: [], infrastructure: [], icons: [], evidence: [], warnings: [] };
   function read(file) {
     try {
@@ -58,14 +67,55 @@ export function scan(root) {
     const files = readdirSync(dir, { withFileTypes: true })
       .filter((f) => !f.isSymbolicLink())
       .sort((a, b) => a.name.localeCompare(b.name));
-    const found =
-      files.find((f) => f.isFile() && f.name === "pnpm-lock.yaml") ??
-      files.find((f) => f.isFile() && f.name === "package-lock.json");
+    const locks = ["pnpm-lock.yaml", "package-lock.json", "yarn.lock"].filter((n) =>
+      files.some((f) => f.isFile() && f.name === n),
+    );
+    let selected = locks[0];
+    if (locks.length > 1) {
+      const mgr =
+        files.some((f) => f.isFile() && f.name === "package.json") &&
+        read(join(dir, "package.json"))?.packageManager;
+      const requested = typeof mgr === "string" && /^(npm|yarn|pnpm)@/.exec(mgr)?.[1];
+      const pick = locks.find((n) =>
+        n.startsWith(requested === "npm" ? "package-lock" : requested || "none"),
+      );
+      if (pick) selected = pick;
+      else report.warnings.push(...locks.map((n) => path(join(dir, n))));
+    }
+    const yarn = selected === "yarn.lock" ? { name: selected } : undefined;
+    const found = selected && !yarn ? { name: selected } : undefined;
+    if (!found && yarn) {
+      const file = join(dir, yarn.name);
+      const versions = new Map();
+      try {
+        if (lstatSync(file).size > 16 * 1024 * 1024) throw new Error();
+        let keys = [];
+        for (const line of readFileSync(file, "utf8").split(/\r?\n/)) {
+          if (/^[^\s#].*:$/.test(line)) keys = line.slice(0, -1).replaceAll('"', "").split(/,\s*/);
+          const version = /^ {2}version:? "?([\w.+-]+)"?\s*$/.exec(line)?.[1];
+          if (version) for (const key of keys) versions.set(key, version);
+        }
+        lock = { dir, file: path(file), data: { versions } };
+      } catch {
+        report.warnings.push(path(file));
+        lock = undefined;
+      }
+    }
     if (found) lock = { dir, file: path(join(dir, found.name)), data: read(join(dir, found.name)) };
     for (const item of files) {
       const name = item.name;
       const file = join(dir, name);
       if (item.isDirectory()) {
+        if (name === ".config") {
+          // Inspect only the dotnet tool manifest. Never walk other configuration.
+          const tools = join(file, "dotnet-tools.json");
+          try {
+            if (lstatSync(tools).isFile()) report.manifests.push({ file: path(tools) });
+          } catch (error) {
+            if (error.code !== "ENOENT") report.warnings.push(path(tools));
+          }
+          continue;
+        }
         if (path(file) === ".github" || (!ignore.has(name) && !name.startsWith(".")))
           visit(file, lock);
         continue;
@@ -82,7 +132,14 @@ export function scan(root) {
         )
       )
         report.evidence.push(path(file));
-      if (icon.test(name)) report.icons.push(path(file));
+      if (evidencePath.test(name) && !report.evidence.includes(path(file)))
+        report.evidence.push(path(file));
+      if (
+        icon.test(name) ||
+        /(?:^|\/)AppIcon\.appiconset\/(?:Contents\.json|[^/]+\.png)$/i.test(path(file)) ||
+        /(?:^|\/)icons\/\d+\.(?:png|webp)$/i.test(path(file))
+      )
+        report.icons.push(path(file));
       for (const [pattern, provider] of infrastructure)
         if (pattern.test(name)) report.infrastructure.push({ file: path(file), provider });
       if (!manifests.test(name)) continue;
@@ -104,29 +161,86 @@ export function scan(root) {
       }
       const folder = lock ? relative(lock.dir, dir).split(sep).join("/") || "." : ".";
       const importer = lock?.data?.importers?.[folder];
-      const packages = lock?.data?.packages;
+      const packages =
+        folder === "." || Object.hasOwn(lock?.data?.packages ?? {}, folder)
+          ? lock?.data?.packages
+          : undefined;
       manifest.packages = [];
-      for (const group of ["dependencies", "optionalDependencies", "devDependencies"]) {
+      for (const group of [
+        "dependencies",
+        "optionalDependencies",
+        "devDependencies",
+        "peerDependencies",
+      ]) {
         for (const [key, declared] of Object.entries(pkg[group] ?? {})) {
-          if (!/^(?:@[a-z\d_.-]+\/)?[a-z\d_.-]+$/i.test(key) || key.length > 72) continue;
+          if (!/^(?:@[a-z\d_.-]+\/)?[a-z\d_.-]+$/i.test(key) || key.length > 180) {
+            report.warnings.push(path(file));
+            continue;
+          }
+          const alias =
+            typeof declared === "string" &&
+            /^npm:((?:@[a-z\d_.-]+\/)?[a-z\d_.-]+)@([v\d^~<>=*xX.| -]{1,96})$/i.exec(declared);
+          const spec = alias ? alias[2] : declared;
+          const target = alias ? alias[1] : key;
+          const workspace = typeof declared === "string" && declared.startsWith("workspace:");
           // Emit only versions. URLs, paths, scripts and arbitrary values never leave the scan.
-          let version = importer?.[group]?.[key]?.version;
+          const record = importer?.[group]?.[key];
+          let version = record?.version ?? (typeof record === "string" ? record : undefined);
+          if (lock?.data?.versions && typeof declared === "string")
+            version =
+              lock.data.versions.get(`${key}@${declared}`) ??
+              lock.data.versions.get(`${key}@npm:${declared}`);
           if (!version && packages && lock?.file.endsWith("package-lock.json")) {
             for (let current = folder; ; current = dirname(current)) {
               version = packages[join(current, "node_modules", key).split(sep).join("/")]?.version;
               if (version || current === ".") break;
             }
           }
-          const resolved = typeof version === "string" && valid(version.split("(")[0]);
-          const exact = typeof declared === "string" && valid(declared);
+          if (group === "peerDependencies" || workspace) version = undefined;
+          if (
+            !version &&
+            lock?.file.endsWith("package-lock.json") &&
+            !packages &&
+            folder === "." &&
+            group !== "peerDependencies"
+          )
+            version = lock.data?.dependencies?.[key]?.version;
+          if (alias && typeof version === "string" && version.startsWith(`${target}@`))
+            version = version.slice(target.length + 1);
           const numeric = (value) =>
-            value && /^\d+\.\d+\.\d+(?:-(?:rc|alpha|beta|canary|next)\.\d+)?$/.test(value)
+            typeof value === "string" &&
+            /^\d+\.\d+\.\d+(?:-(?:rc|alpha|beta|canary|next|preview|dev|pre)\d*(?:[.-]\d+)*)?$/.test(
+              value,
+            ) &&
+            valid(value)
               ? value
               : "";
-          const observed = numeric(resolved);
+          const constraint =
+            typeof spec === "string" &&
+            spec.length <= 96 &&
+            /^[v\d^~<>=*xX.| -]+$/.test(spec) &&
+            validRange(spec)
+              ? spec
+              : undefined;
+          const exact = numeric(spec);
+          let observed =
+            !workspace && typeof version === "string" ? numeric(version.split("(")[0]) : "";
+          if (
+            observed &&
+            ((constraint && !satisfies(observed, constraint)) ||
+              (typeof record?.specifier === "string" &&
+                record.specifier !== declared &&
+                !String(declared).startsWith("catalog:")))
+          ) {
+            report.warnings.push(path(file));
+            observed = "";
+          }
           manifest.packages.push({
-            name: key,
+            name: target,
+            ...(alias ? { alias: key } : {}),
             group,
+            ...(constraint ? { constraint } : {}),
+            ...(workspace ? { workspace: true } : {}),
             version: observed || numeric(exact),
             source: observed ? lock.file : numeric(exact) ? "manifest" : "unknown",
           });
@@ -135,6 +249,7 @@ export function scan(root) {
     }
   }
   visit(root);
+  report.warnings = [...new Set(report.warnings)];
   return report;
 }
 if (import.meta.main) {
