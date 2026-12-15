@@ -1882,3 +1882,16 @@ button:disabled {
     max-width: 100%;
   }
 }
+
+.passkeys fieldset {
+  display: grid;
+  gap: 12px;
+}
+.passkey-row {
+  border-bottom: 1px solid var(--line);
+  padding-block: 4px 12px;
+}
+.passkey-row span {
+  flex: 1 1 180px;
+  min-width: 0;
+}
