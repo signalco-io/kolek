@@ -7,17 +7,17 @@ export default function Terms() {
   return (
     <Document page="terms">
       <p>
-        These terms govern the invitation-only <a href={hostedOrigin}>Kolek service</a> operated by
-        Aleksandar Toplek personally from Croatia. By creating an account you agree to these terms
-        and the <a href={policies.use.path}>acceptable use policy</a>. If you act for an
-        organisation, you must have authority to do so. You can save or print these terms.
+        These terms govern the <a href={hostedOrigin}>Kolek service</a> operated by Aleksandar
+        Toplek personally from Croatia. By creating an account you agree to these terms and the{" "}
+        <a href={policies.use.path}>acceptable use policy</a>. If you act for an organisation, you
+        must have authority to do so. You can save or print these terms.
       </p>
       <h2>Access and recovery</h2>
       <p>
-        Kolek is a free software inventory. Check the site address before registering. Protect your
-        invitation and passkey, sign out on shared devices and report unexpected access to{" "}
-        <Email to="security" />. Passkeys are tied to the host. There is no email reset and a lost
-        passkey may leave you unable to recover the workspace.
+        Anyone can create a free private workspace with a passkey. Check the site address before
+        registering. Protect your passkey, sign out on shared devices and report unexpected access
+        to <Email to="security" />. Passkeys are tied to the host. There is no email reset and a
+        lost passkey may leave you unable to recover the workspace.
       </p>
       <h2>Your projects and agents</h2>
       <p>

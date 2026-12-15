@@ -27,7 +27,7 @@ The [OAuth guide](mcp.md#discovery-and-local-oauth) covers local clients. On a c
 
 ## Public policies and search
 
-The [legal notice](../src/app/legal/page.tsx) and policies under `/legal/` describe the invitation-only Signalco installation. They work without JavaScript, an account or API access. Vercel permanently redirects `/privacy/`, `/cookies/` and `/terms/` to their full policy URLs. On other static hosts, configure equivalent redirects if you need these shortcuts. The canonical paths in [site.ts](../src/lib/site.ts) match the exported directories. The sitemap excludes API routes and workspace query strings.
+The [legal notice](../src/app/legal/page.tsx) and policies under `/legal/` describe the public Signalco installation. They work without JavaScript, an account or API access. Vercel permanently redirects `/privacy/`, `/cookies/` and `/terms/` to their full policy URLs. On other static hosts, configure equivalent redirects if you need these shortcuts. The canonical paths in [site.ts](../src/lib/site.ts) match the exported directories. The sitemap excludes API routes and workspace query strings.
 
 For a fork, set `KOLEK_SITE_ORIGIN` to your public HTTPS origin at build time for canonical links, `robots.txt` and `sitemap.xml`. It defaults to `https://kolek-seven.vercel.app`. This setting does not enable feedback or change the operator. Replace the legal text, contact addresses, registration notice and [security.txt](../public/.well-known/security.txt) before inviting users. Review the security contact and renew the expiry before 1 November 2027. Confirm your host serves `/.well-known/security.txt` as plain text.
 
@@ -57,7 +57,7 @@ The server uses [Vercel OIDC](https://vercel.com/docs/oidc/azure) and a producti
 - Links use query parameters on the static root. Project, app and entry IDs are visible in browser history. The server requires the matching account for access. Never put secrets in links.
 - Keep the compact catalog under 3.5 MiB. The browser shows its size in Account. MCP request bodies have a separate 1 MiB limit. Split large scans into reviewed batches by manifest path. The user-managed Blob backup preserves pins, artwork and suggestion decisions. Azure soft delete and continuous restore use seven-day retention. Treat backup files as private. Never store secrets.
 - Passkeys are tied to the host. A domain change or lost passkey may require a new workspace. Keep a local backup. No email recovery, account linking or public directory exists.
-- Registration is closed by default. Operators can [issue a single-use invitation](../infra/README.md#create-a-private-workspace) without opening public enrollment. Review enrollment, request limits, recovery and data deletion policy before opening registration to a wider audience.
+- Signalco allows public passkey registration. New installations default to closed registration. Operators can [open registration or issue single-use invitations](../infra/README.md#registration). Public registration allows anyone to create a private workspace and can increase storage and request costs.
 
 ## Inventory persistence
 

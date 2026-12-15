@@ -21,18 +21,18 @@ export default function Privacy() {
         preferences.
       </p>
       <p>
-        You can read public pages without an account. A hosted workspace requires a passkey and an
-        invitation to register. We check the invitation, keep a record of its use and store a hashed
-        credential identifier, public key, verification counter, workspace ID and temporary sign-in
-        records. Your device or passkey provider keeps the private key. We receive no fingerprint or
-        face scan. Sign-in requires no email address.
+        You can read public pages without an account. Anyone can register with a passkey. We store a
+        hashed credential identifier, public key, verification counter, workspace ID and temporary
+        sign-in records. Your device or passkey provider keeps the private key. We receive no
+        fingerprint or face scan. Sign-in requires no email address.
       </p>
       <h2>Inside a workspace</h2>
       <p>
         We save the inventory you or an authorised agent provide, including repository paths, links,
-        scan evidence, notes, images, decisions and update times. An invitation may open a workspace
-        the inviter prepared. Entries can identify contributors or people mentioned in project
-        materials. Keep personal information to a minimum.
+        scan evidence, notes, images, decisions and update times. If you use an optional invitation
+        to claim a prepared workspace, we verify the code and record its use. Entries can identify
+        contributors or people mentioned in project materials. Keep personal information to a
+        minimum.
       </p>
       <p>
         If an organisation decides how to use your information in its inventory, contact it about
@@ -129,9 +129,8 @@ export default function Privacy() {
         You can edit entries and download the latest inventory with{" "}
         <strong>Account → Back up</strong>. To request access, correction, erasure, restriction or
         portability where applicable, or to close your account and remove its cloud backup, email{" "}
-        <Email to="privacy" />. Describe the request and when you received your invitation. We may
-        ask you to verify control of the workspace. Never send an invitation code, passkey, token or
-        full backup.
+        <Email to="privacy" />. Describe your request. We may ask you to verify control of the
+        workspace. Never send an invitation code, passkey, token or full backup.
       </p>
       <p>
         <strong>

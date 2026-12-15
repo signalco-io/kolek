@@ -101,7 +101,9 @@ function Waiting() {
 
 function AccessForm({ registration, load, problem, loading, preview }: AccessProps) {
   const params = useSearchParams();
-  const register = params.get("access") === "register" && registration !== "closed";
+  const access = params.get("access");
+  const register = registration !== "closed" && (access === "register" || access === "invite");
+  const useInvite = register && (registration === "invite" || access === "invite");
   const search = new URLSearchParams(params);
   if (register) search.delete("access");
   else search.set("access", "register");
@@ -157,9 +159,9 @@ function AccessForm({ registration, load, problem, loading, preview }: AccessPro
             <h2>{register ? "Create your account" : "Sign in to Kolek"}</h2>
             <p>
               {register
-                ? registration === "invite"
+                ? useInvite
                   ? "Enter your invitation code and save a passkey to open your workspace."
-                  : "Save a passkey for this site to create a private workspace."
+                  : "Save a passkey to create a new private workspace. To open an existing workspace, sign in with its passkey."
                 : "Use your passkey to access your projects, apps and shared knowledge."}
             </p>
             <form
@@ -169,7 +171,7 @@ function AccessForm({ registration, load, problem, loading, preview }: AccessPro
                 void authenticate(String(new FormData(event.currentTarget).get("invite") ?? ""));
               }}
             >
-              {register && registration === "invite" && (
+              {useInvite && (
                 <label>
                   Invitation code
                   <input

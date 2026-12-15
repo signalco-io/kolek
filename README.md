@@ -5,7 +5,7 @@
 
 ![Kolek showing six example projects with their apps, technologies and suggested improvements](docs/projects.webp)
 
-Kolek keeps a project's apps, stack, infrastructure notes and decisions together. Choose **Create account** to register a passkey on a configured host, or **Sign in with passkey** to reopen your workspace. The Signalco installation uses invitations.
+Kolek keeps a project's apps, stack, infrastructure notes and decisions together. Choose **Create account** to register a passkey on a configured host, or **Sign in with passkey** to reopen your workspace. Anyone can [create a private workspace](https://kolek-seven.vercel.app/?access=register) on the Signalco installation without an invitation.
 
 - On **Projects**, choose **New group** to organize several projects at once. A project can belong to multiple groups, such as **Personal** and **Small projects**. Select a group to filter the list, then choose **Edit group** to rename it, change its members or delete it. Removing a group keeps all its projects.
 - Group related apps, scripts, libraries and infrastructure under one project. Add one or more repositories. Open a project’s links to visit an app or check its staging, preview and local conventions.
@@ -27,7 +27,7 @@ Kolek opens your [private cloud workspace](docs/hosting.md) after sign-in. Edits
 
 On the same page you can back up the latest save to Azure Blob Storage, download a private file, restore a backup, manage MCP access or sign out. Restoring replaces the workspace after confirmation.
 
-Kolek no longer reads or writes a browser catalog. Any old browser-only data stays untouched and is never imported automatically. A preloaded invitation opens the existing cloud inventory immediately. A passkey belongs to the current hostname.
+Kolek no longer reads or writes a browser catalog. Any old browser-only data stays untouched and is never imported automatically. Creating another account starts a separate workspace. Use your original passkey to sign in on another device. A passkey belongs to the current hostname.
 
 Keep passwords, private keys, signed URLs and tokens out of Kolek. Record the role to request and where to request it. Some common credential formats are rejected. Downloaded JSON files are unencrypted. Treat exports as private and review them before sharing.
 
