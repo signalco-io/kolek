@@ -217,6 +217,13 @@ function Dashboard({
   const [remote, setRemote] = useState(initial);
   const preview = !remote.sessionId;
   const data = remote.data;
+  useEffect(() => {
+    // The landing page shares this route with the workspace and read-only preview.
+    if (location.hash === "#access" || location.hash === "#examples") {
+      history.replaceState(null, "", location.pathname + location.search);
+      window.scrollTo(0, 0);
+    }
+  }, []);
   const params = useSearchParams();
   const raw = params.get("section");
   const projectId = params.get("project");

@@ -9,6 +9,38 @@ const fitsScreen = async (page: Page) => {
 test.describe("static public pages", () => {
   test.use({ javaScriptEnabled: false });
 
+  test("explore example stacks and agent answers by keyboard without a workspace", async ({
+    page,
+  }) => {
+    const api: string[] = [];
+    page.on("request", (request) => {
+      if (new URL(request.url()).pathname.startsWith("/api/")) api.push(request.url());
+    });
+    await page.goto("/");
+    await page.getByRole("link", { name: "Explore examples" }).press("Enter");
+    const examples = page.getByRole("region", { name: "Explore a sample workspace" });
+    await expect(examples).toBeInViewport();
+    for (const [name, app, version] of [
+      ["Canopy", "Garden", "React 19.3.1"],
+      ["Beacon", "Status page", "Node.js 24.0.0"],
+      ["Orbit", "Dashboard", "Vite 8.0.0"],
+    ]) {
+      const card = examples.locator("details").filter({ hasText: name });
+      await expect(card.getByText(app, { exact: true })).toBeHidden();
+      await card.locator("summary").press("Space");
+      await expect(card.getByText(app, { exact: true })).toBeVisible();
+      await expect(card.getByText(version)).toBeVisible();
+    }
+    const questions = page.getByRole("region", { name: "Ask your agent" });
+    await expect(questions.getByText(/both use React/)).toBeVisible();
+    await questions.getByText("How should we label plants in Canopy?").press("Enter");
+    await expect(questions.getByText(/botanical name/)).toBeVisible();
+    await fitsScreen(page);
+    await page.getByRole("link", { name: "Workspace access" }).press("Enter");
+    await expect(page.getByRole("region", { name: "Workspace access" })).toBeInViewport();
+    expect(api).toEqual([]);
+  });
+
   test("the inventory introduction and MCP guide work without a session or scripts", async ({
     page,
   }) => {
@@ -71,6 +103,18 @@ test("signed-out access preserves app links and respects the registration policy
   const signIn = page.getByRole("button", { name: "Sign in with passkey" });
   await expect(signIn).toBeVisible();
   await expect(page.getByRole("article")).toHaveCount(0);
+  await page.getByRole("link", { name: "Explore examples" }).press("Enter");
+  await page.keyboard.press("Tab");
+  const projects = page.getByRole("region", { name: "Explore a sample workspace" });
+  await expect(projects.locator("summary").filter({ hasText: "Canopy" })).toBeFocused();
+  await projects.locator("summary").filter({ hasText: "Beacon" }).click();
+  await expect(page.getByText("Status page", { exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Workspace access" }).press("Enter");
+  await expect(signIn).toBeInViewport();
+  await page.keyboard.press("Tab");
+  await expect(signIn).toBeFocused();
+  await expect(page).toHaveURL(`${destination}#access`);
+  expect(operations).toEqual(["read"]);
   const create = page.getByRole("link", { name: "Create account" });
   await expect(create).toHaveAttribute("href", `${destination}&access=register`);
   await create.click();
@@ -111,6 +155,9 @@ test("the public index, structured data and Markdown alternatives agree", async 
   const sitemap = await text("/sitemap.xml");
   expect(sitemap).not.toMatch(/<loc>[^<]*(?:\/api\/|\?)/);
   expect(await text("/llms.txt")).toContain(`[Developer guide](${origin}/developers/)`);
+  const home = await text("/home.md");
+  expect(home).toContain(`${origin}/#examples`);
+  expect(home).toContain("Which apps would a React upgrade affect?");
   await page.route("**/api/cloud/", (route) =>
     route.fulfill({ status: 401, json: { registration: "invite" } }),
   );
