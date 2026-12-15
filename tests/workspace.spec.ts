@@ -44,6 +44,13 @@ test("the home logo loads eagerly", async ({ page }) => {
   await expect(page.locator('a[aria-label="Kolek home"] img')).toHaveAttribute("loading", "eager");
 });
 
+test("the home page shares an absolute URL for the public mark", async ({ page }) => {
+  await expect(page.locator('meta[property="og:image"]')).toHaveAttribute(
+    "content",
+    /^https:\/\/[^/]+\/brand\/mark\.png$/,
+  );
+});
+
 test("search, filter, switch views, theme and open the guide", async ({ page, isMobile }) => {
   const overflow = async () =>
     expect(await page.locator("body").evaluate((el) => el.scrollWidth > window.innerWidth)).toBe(
