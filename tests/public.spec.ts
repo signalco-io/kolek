@@ -94,3 +94,49 @@ test("signed-out access preserves app links and respects the registration policy
   expect(operations.length).toBeGreaterThanOrEqual(2);
   expect(operations.every((op) => op === "read")).toBe(true);
 });
+
+test("the public index, structured data and Markdown alternatives agree", async ({
+  page,
+  request,
+}) => {
+  const origin = new URL(process.env.KOLEK_SITE_ORIGIN || "https://kolek-seven.vercel.app").origin;
+  const text = async (path: string) => {
+    const response = await request.get(path);
+    expect(response.ok()).toBe(true);
+    return response.text();
+  };
+  expect(await text("/robots.txt")).toContain(`Sitemap: ${origin}/sitemap.xml`);
+  const sitemap = await text("/sitemap.xml");
+  expect(sitemap).not.toMatch(/<loc>[^<]*(?:\/api\/|\?)/);
+  expect(await text("/llms.txt")).toContain(`[Developer guide](${origin}/developers/)`);
+  await page.route("**/api/cloud/", (route) =>
+    route.fulfill({ status: 401, json: { registration: "invite" } }),
+  );
+  for (const [path, file] of [
+    ["/", "/home.md"],
+    ["/developers/", "/developers.md"],
+    ["/brand/", "/brand.md"],
+  ]) {
+    expect(sitemap).toContain(`<loc>${origin}${path}</loc>`);
+    await page.goto(path);
+    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", origin + path);
+    await expect(page.locator('link[rel="alternate"][type="text/markdown"]')).toHaveAttribute(
+      "href",
+      origin + file,
+    );
+    expect(await text(file)).toMatch(/^# [^\n]+\n/);
+    if (path === "/") {
+      const product = await page
+        .locator('script[type="application/ld+json"]')
+        .first()
+        .textContent();
+      expect(JSON.parse(product ?? "")).toMatchObject({
+        "@type": "SoftwareApplication",
+        name: "Kolek",
+        url: `${origin}/`,
+      });
+    }
+  }
+  expect(await text("/404.md")).toContain("Page not found");
+  expect(await text("/404.html")).toContain("<h1>Page not found</h1>");
+});
