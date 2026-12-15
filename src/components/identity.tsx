@@ -4,7 +4,7 @@ import type { Cover } from "../lib/catalog";
 export function Logo() {
   return (
     <span className="logo">
-      <Image src="/brand/mark.svg" width="32" height="32" alt="" />
+      <Image src="/brand/mark.svg" loading="eager" width="32" height="32" alt="" />
       Kolek
     </span>
   );

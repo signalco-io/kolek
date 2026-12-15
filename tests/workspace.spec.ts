@@ -40,6 +40,10 @@ test.beforeEach(async ({ page }, info) => {
   await page.goto("/");
   await expect(button(page, "New project")).toBeVisible();
 });
+test("the home logo loads eagerly", async ({ page }) => {
+  await expect(page.locator('a[aria-label="Kolek home"] img')).toHaveAttribute("loading", "eager");
+});
+
 test("search, filter, switch views, theme and open the guide", async ({ page, isMobile }) => {
   const overflow = async () =>
     expect(await page.locator("body").evaluate((el) => el.scrollWidth > window.innerWidth)).toBe(
