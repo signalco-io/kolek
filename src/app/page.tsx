@@ -28,6 +28,7 @@ import { Editor, type EditorState } from "../components/editor";
 import { Feedback } from "../components/feedback";
 import { Emblem, Logo } from "../components/identity";
 import { appUrl, projectUrl, Route, visit } from "../components/navigation";
+import { GroupEditor } from "../components/project-groups";
 import { Repositories } from "../components/repositories";
 import { ServiceEditor, Services } from "../components/services";
 import {
@@ -43,6 +44,7 @@ import { defaultWorkspaceName, Workspace } from "../components/workspace";
 import {
   type Catalog,
   catalog,
+  groupNames,
   inventoryVersion,
   isOpen,
   type Project,
@@ -70,7 +72,7 @@ const sections = {
   Suggestions: Sparkles,
 };
 type Section = keyof typeof sections;
-type Modal = "search" | EditorState | null;
+type Modal = "search" | EditorState | { kind: "group"; name?: string } | null;
 const settingsUrl = "/?section=Settings";
 const git = "https://github.com/signalco-io/kolek";
 
@@ -90,7 +92,7 @@ function SearchProjects({
       <label className="search-field">
         <Search />
         <input
-          placeholder="Project, app or technology"
+          placeholder="Project, group, app or technology"
           aria-label="Search projects"
           value={query}
           ref={(node) => {
@@ -232,6 +234,9 @@ function Dashboard({
         ? (raw as Section)
         : "Projects";
   const [dialog, setModal] = useState<Modal>(null);
+  const [selectedGroup, selectGroup] = useState<string>();
+  const groups = groupNames(data.projects);
+  const group = selectedGroup && !groups.includes(selectedGroup) ? undefined : selectedGroup;
   const [saving, setSaving] = useState(false);
   const writing = useRef(false);
   const current = data.projects.find((p) => p.id === projectId);
@@ -341,7 +346,8 @@ function Dashboard({
     }
   }
   async function save(p: Project | null) {
-    const original = typeof modal === "object" ? modal?.project : undefined;
+    const original =
+      modal && typeof modal === "object" && modal.kind !== "group" ? modal.project : undefined;
     const projects = !p
       ? data.projects.filter((item) => item.id !== original?.id)
       : original
@@ -546,7 +552,14 @@ function Dashboard({
               saving={saving}
             />
           ) : section === "Projects" ? (
-            <Projects projects={data.projects} actions={actions} />
+            <Projects
+              projects={data.projects}
+              actions={actions}
+              groups={groups}
+              group={group}
+              selectGroup={selectGroup}
+              editGroup={(name) => setModal({ kind: "group", name })}
+            />
           ) : section === "Apps" ? (
             <Apps projects={data.projects} rules={data.rules} />
           ) : section === "Repositories" ? (
@@ -565,12 +578,25 @@ function Dashboard({
       {modal === "search" && <SearchProjects data={data} open={open} close={close} />}
       {modal &&
         typeof modal === "object" &&
-        (modal.kind === "service" ? (
+        (modal.kind === "group" ? (
+          <GroupEditor
+            projects={data.projects}
+            group={modal.name}
+            close={close}
+            save={async (projects, selected) => {
+              await persist({ ...data, projects });
+              selectGroup(selected);
+              close();
+            }}
+          />
+        ) : modal.kind === "service" ? (
           <ServiceEditor project={modal.project} service={modal.item} close={close} save={save} />
         ) : (
           <Editor
             key={app?.id ?? entry?.id ?? modal.kind}
             state={modal}
+            groups={groups}
+            defaultGroup={group}
             close={close}
             save={save}
           />

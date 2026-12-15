@@ -3,9 +3,12 @@ import { test } from "node:test";
 import {
   agentSnapshot,
   catalog,
+  editGroup,
   formatTool,
+  groupNames,
   mergeStack,
   parseStack,
+  projectMatches,
   snapshotSchema,
   suggestions,
 } from "../src/lib/catalog.ts";
@@ -28,6 +31,46 @@ test("workspace names use the catalog's name rules and stay out of agent snapsho
 test("scoped packages survive a round trip", () => {
   const text = "@scope/tool@2.0.0, @scope/base, PostgreSQL";
   assert.equal(parseStack(text).map(formatTool).join(", "), text);
+});
+test("groups survive backups and snapshots, and bulk edits preserve unrelated data", () => {
+  const { projects } = catalog.parse(sample);
+  const [first, second, third] = projects;
+  first.groups = ["Personal"];
+  first.ignored.push(suggestions(first)[0].key);
+  const now = "2026-12-15T11:00:00.000Z";
+  const added = editGroup(
+    projects,
+    undefined,
+    "Small projects",
+    new Set([first.id, second.id]),
+    now,
+  );
+  assert.deepEqual(groupNames(added), ["Personal", "Small projects"]);
+  assert.equal(added[2], third);
+  assert.equal(projectMatches(added[0], "SMALL"), true);
+  const restored = catalog.parse(JSON.parse(JSON.stringify({ ...sample, projects: added })));
+  const snapshot = snapshotSchema.parse(agentSnapshot(restored));
+  assert.deepEqual(snapshot.projects[0].groups, ["Personal", "Small projects"]);
+  assert.equal(
+    snapshot.projects[0].suggestions.some((s) => s.key === first.ignored[0]),
+    false,
+  );
+  assert.throws(() => editGroup(added, "Personal", "SMALL PROJECTS", new Set([first.id]), now));
+  const renamed = editGroup(added, "Small projects", "Demos", new Set([first.id, third.id]), now);
+  assert.deepEqual(renamed[0].groups, ["Personal", "Demos"]);
+  assert.deepEqual(renamed[1].groups, []);
+  assert.deepEqual(renamed[2].groups, ["Demos"]);
+  const removed = editGroup(renamed, "Demos", "", new Set(), now);
+  assert.deepEqual(removed[0], { ...first, updatedAt: now });
+  assert.deepEqual(groupNames(removed), ["Personal"]);
+});
+test("group names reject credentials, blanks and case-insensitive duplicates", () => {
+  for (const groups of [["secret=dummy"], ["  "], ["Work", " work "], ["x".repeat(73)]]) {
+    const data = structuredClone(sample);
+    data.projects[0].groups = groups;
+    assert.equal(catalog.safeParse(data).success, false);
+    assert.equal(snapshotSchema.safeParse(agentSnapshot(data)).success, false);
+  }
 });
 test("versions are matched per app and ignored keys are omitted from agent data", () => {
   const data = structuredClone(sample);

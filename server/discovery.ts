@@ -4,6 +4,7 @@ import {
   categories,
   coverage,
   id,
+  inGroup,
   lifecycle,
   manifestPath,
   manifestsFor,
@@ -40,6 +41,7 @@ const page = {
 };
 const criteria = {
   ...page,
+  group: name.optional(),
   projectId: id.optional(),
   appId: id.optional(),
   repository: repositoryName.optional(),
@@ -100,6 +102,7 @@ function matchingEvidence(p: Snapshot["projects"][number], a: Target, r: TargetR
 function select(snapshot: Snapshot, f: Filter) {
   return snapshot.projects
     .filter((p) => !f.projectId || p.id === f.projectId)
+    .filter((p) => !f.group || inGroup(p, f.group))
     .filter(
       (p) => !f.repository || p.repositories?.some((r) => sameTech(r.fullName, f.repository ?? "")),
     )
@@ -459,12 +462,13 @@ export function registerDiscovery(
   );
   register(
     "projects",
-    "Find projects by technology, version range, app type, service or open suggestion. Use compact to omit app details or includeLinks for project destinations.",
+    "Find projects by group, technology, version range, app type, service or open suggestion. Use compact to omit app details or includeLinks for project destinations.",
     { ...criteria, compact: z.boolean().optional(), includeLinks: z.boolean().optional() },
     (s, f) =>
       select(s, f).map(({ p, apps }) => ({
         id: p.id,
         name: p.name,
+        groups: p.groups,
         updatedAt: p.updatedAt,
         appCount: apps.length,
         ...(f.includeLinks ? { links: p.links ?? [] } : {}),

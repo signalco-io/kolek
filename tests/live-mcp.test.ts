@@ -77,6 +77,31 @@ test("HTTP discovery, revocation, expiry and isolation", async (t) => {
     assert.equal(response.status, status);
   }
 });
+test("agents can assign, filter and clear project groups", async (t) => {
+  const { connect, issue } = fixture();
+  const { client, call } = await connect(await issue("write"));
+  t.after(() => client.close());
+  const created = await call("create_project", {
+    version: (await call("list_projects", {})).version,
+    name: "Fir",
+    description: "",
+    groups: ["Personal", "Demos"],
+    apps: [{ name: "Website", stack: [] }],
+  });
+  const { projectId } = created;
+  const renamed = await call("update_project", {
+    name: "Spruce",
+    projectId,
+    version: created.version,
+  });
+  const list = await call("list_projects", { group: "personal", compact: true });
+  assert.deepEqual(list.projects[0].groups, ["Personal", "Demos"]);
+  assert.equal((await call("list_apps", { group: "Demos" })).total, 1);
+  assert.equal((await call("list_projects", { group: "Demo" })).total, 0);
+  await call("update_project", { projectId, version: renamed.version, groups: [] });
+  assert.equal((await call("list_projects", { group: "Demos" })).total, 0);
+  assert.equal((await call("get_project", { projectId })).project.name, "Spruce");
+});
 test("versioned edits through the SDK preserve ignored decisions and reject invalid fields", async (t) => {
   const { connect, owner, issue, store } = fixture();
   const data = structuredClone(sample);

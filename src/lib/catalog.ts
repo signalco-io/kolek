@@ -352,10 +352,20 @@ export const serviceInput = z.strictObject({
 const service = serviceInput.extend(dated);
 const services = z.array(service).max(128).optional();
 export type Service = z.infer<typeof service>;
+export const projectGroups = labels
+  .refine(
+    (groups) => new Set(groups.map((g) => g.toLowerCase())).size === groups.length,
+    "Choose each group only once.",
+  )
+  .refine(
+    (groups) => groups.every((g) => !/^(all groups|ungrouped)$/i.test(g)),
+    "All groups and Ungrouped are reserved. Choose another group name.",
+  );
 const project = z
   .object({
     ...dated,
     name,
+    groups: projectGroups.optional(),
     description: safe(150),
     services,
     repositories,
@@ -401,7 +411,7 @@ const project = z
     "Unknown app",
   );
 // Bump when an older browser would strip new fields on a whole-catalog write.
-export const inventoryVersion = 4;
+export const inventoryVersion = 5;
 export const catalog = z
   .object({
     version: z.literal(1),
@@ -435,6 +445,42 @@ export type App = z.infer<typeof app>;
 export type Entry = z.infer<typeof entry>;
 export type Catalog = z.infer<typeof catalog>;
 export type Tool = z.infer<typeof tool>;
+export function groupNames(projects: Project[]) {
+  const names = new Map<string, string>();
+  for (const p of projects) {
+    for (const group of p.groups ?? []) names.set(group.toLowerCase(), group);
+  }
+  return [...names.values()].sort((a, b) => a.localeCompare(b));
+}
+
+export function inGroup(p: Pick<Project, "groups">, group: string) {
+  return p.groups?.some((g) => g.toLowerCase() === group.toLowerCase()) ?? false;
+}
+
+export function editGroup(
+  projects: Project[],
+  previous: string | undefined,
+  next: string,
+  members: Set<string>,
+  updatedAt: string,
+) {
+  if (
+    next &&
+    projects.some((p) => inGroup(p, next)) &&
+    previous?.toLowerCase() !== next.toLowerCase()
+  )
+    throw new Error("A group with this name already exists.");
+  return projects.map((p) => {
+    const wasMember = previous && inGroup(p, previous);
+    const selected = next && members.has(p.id);
+    if (!wasMember && !selected) return p;
+    if (wasMember && selected && previous === next) return p;
+    const groups = (p.groups ?? []).filter((g) => g.toLowerCase() !== previous?.toLowerCase());
+    if (selected) groups.push(next);
+    return { ...p, groups, updatedAt };
+  });
+}
+
 export function observations(app: App) {
   return [
     ...(app.knowledge ?? []).map((o) => ({ ...o, technology: undefined })),
@@ -449,6 +495,7 @@ export function projectMatches(p: Project, query: string) {
     [
       p.name,
       p.description,
+      ...(p.groups ?? []),
       ...p.apps.flatMap((a) => [a.name, ...(a.types ?? []), ...a.stack.map((t) => t.name)]),
       ...p.entries.map((e) => e.title),
       ...(p.repositories ?? []).map((r) => r.fullName),
@@ -637,6 +684,7 @@ export function context(p: Project, rules?: Rule[]) {
     updatedAt,
     apps: apps.map(publicApp),
     entries,
+    ...(p.groups?.length ? { groups: p.groups } : {}),
     ...(links ? { links } : {}),
     ...(p.services ? { services: p.services } : {}),
     ...(p.repositories ? { repositories: p.repositories } : {}),
@@ -675,6 +723,7 @@ export const snapshotSchema = z.object({
     z.object({
       ...dated,
       name,
+      groups: projectGroups.optional(),
       description: safe(150),
       services,
       repositories,
