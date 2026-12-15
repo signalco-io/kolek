@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { Access, AccessFooter } from "../components/access";
+import { Access } from "../components/access";
 import { AppDetail } from "../components/app-detail";
 import { Appearance } from "../components/appearance";
 import { Dialog } from "../components/dialog";
@@ -173,22 +173,13 @@ export default function Home() {
   }
   if (!remote)
     return (
-      <Suspense
-        fallback={
-          <>
-            <p role="status">Opening your workspace…</p>
-            <AccessFooter />
-          </>
-        }
-      >
-        <Access
-          load={load}
-          loading={loading}
-          registration={registration}
-          problem={problem}
-          preview={process.env.NEXT_PUBLIC_KOLEK_CLOUD === "enabled" ? undefined : preview}
-        />
-      </Suspense>
+      <Access
+        load={load}
+        loading={loading}
+        registration={registration}
+        problem={problem}
+        preview={process.env.NEXT_PUBLIC_KOLEK_CLOUD === "enabled" ? undefined : preview}
+      />
     );
   return (
     <Suspense fallback={<p role="status">Opening your workspace…</p>}>

@@ -5,13 +5,14 @@ import { Feedback } from "../../components/feedback";
 import { Logo, Scenery } from "../../components/identity";
 import { LegalLinks } from "../../components/legal-links";
 import { covers } from "../../lib/catalog";
+import { publicMetadata } from "../../lib/public-site";
 import "./brand.css";
 
-export const metadata: Metadata = {
-  title: "Brand guide",
-  description: "Download Kolek marks and project covers and explore the colors and typography.",
-  alternates: { canonical: "/brand/" },
-};
+export const metadata: Metadata = publicMetadata(
+  "/brand/",
+  "Brand guide",
+  "Download the Kolek logo and explore its colors, typography and project cover illustrations.",
+);
 const palette = [
   ["Ember", "#ED542B"],
   ["Ink", "#1D1D1B"],

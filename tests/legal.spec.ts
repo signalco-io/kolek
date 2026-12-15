@@ -69,7 +69,12 @@ test("robots, sitemap and security contact use public URLs", async ({ request })
     (await sitemap.text()).matchAll(/<loc>(.*?)<\/loc>/g),
     (match) => match[1],
   );
-  const paths = ["/", "/brand/", ...Object.values(policies).map(({ path }) => path)];
+  const paths = [
+    "/",
+    "/brand/",
+    "/developers/",
+    ...Object.values(policies).map(({ path }) => path),
+  ];
   expect(urls.sort()).toEqual(paths.map((path) => siteOrigin + path).sort());
   const security = await request.get("/.well-known/security.txt");
   expect(security.headers()["content-type"]).toContain("text/plain");
