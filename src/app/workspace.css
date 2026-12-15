@@ -63,7 +63,8 @@ nav a:hover,
   background: var(--soft);
   color: var(--ink);
 }
-nav [aria-current] {
+nav [aria-current],
+.account[aria-current] {
   background: var(--active);
   color: var(--ink);
   font-weight: 570;
@@ -88,7 +89,7 @@ nav [aria-current] {
   margin-top: auto;
   padding-top: 38px;
 }
-.account {
+.bottom .account {
   border-top: 1px solid var(--line);
   margin: 14px 0 0;
   padding: 18px 9px;
@@ -847,25 +848,35 @@ input[hidden] {
   display: none;
 }
 
-.cloud {
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  padding: 12px;
+.settings {
+  max-width: 680px;
+  overflow-wrap: anywhere;
 }
-.cloud summary {
-  font-weight: 550;
-  cursor: pointer;
-}
-.cloud summary svg {
-  margin: 0 6px;
-}
-.cloud fieldset {
-  margin-top: 12px;
+.settings section {
+  margin-top: 24px;
+  padding-top: 24px;
+  border-top: 1px solid var(--line);
   display: grid;
   gap: 12px;
 }
-.cloud .inline {
+.settings .inline {
   flex-wrap: wrap;
+}
+.settings form .inline {
+  align-items: end;
+}
+.settings form label {
+  flex: 1 1 180px;
+}
+.settings form .button {
+  min-height: 40px;
+}
+.settings form .button:disabled {
+  cursor: default;
+}
+.cloud fieldset {
+  display: grid;
+  gap: 12px;
 }
 .cloud small:empty {
   display: none;
@@ -1198,7 +1209,8 @@ button:disabled {
 .heading .inline {
   flex-wrap: wrap;
 }
-.dialog-content a:not(.button) {
+.dialog-content a:not(.button),
+.settings a {
   color: var(--hint);
   text-decoration: underline;
   text-underline-offset: 3px;

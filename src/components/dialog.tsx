@@ -7,7 +7,7 @@ export function Dialog({
   children,
 }: {
   title: string;
-  close: () => void;
+  close: (() => void) | undefined;
   children: React.ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -17,11 +17,21 @@ export function Dialog({
     return () => dialog?.close();
   }, []);
   return (
-    <dialog ref={ref} aria-labelledby="modal-heading" onCancel={close}>
+    <dialog
+      ref={ref}
+      aria-labelledby="modal-heading"
+      onCancel={close ?? ((event) => event.preventDefault())}
+    >
       <div className="dialog-content">
         <div className="spread">
           <h2 id="modal-heading">{title}</h2>
-          <button type="button" aria-label="Close dialog" className="icon" onClick={close}>
+          <button
+            type="button"
+            aria-label="Close dialog"
+            className="icon"
+            onClick={close}
+            disabled={!close}
+          >
             <X />
           </button>
         </div>
