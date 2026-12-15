@@ -88,8 +88,9 @@ export default function Brand() {
         <h2>Project covers</h2>
         <p>
           Use a landscape to distinguish each collection at a glance. Its color and scene stay
-          independent of project health. A reviewed app screenshot and favicon can replace the
-          landscape and emblem. Stack labels use local monochrome{" "}
+          independent of project health. Cards use smaller previews of the full landscapes available
+          here. A reviewed app screenshot and favicon can replace the landscape and emblem. Stack
+          labels use local monochrome{" "}
           <a href="https://github.com/simple-icons/simple-icons">Simple Icons</a> alongside the
           technology name.
         </p>
