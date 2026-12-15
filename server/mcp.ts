@@ -62,7 +62,7 @@ function observedStack(previous: App["stack"], items: z.infer<typeof stack>, now
   return mergeStack(
     previous,
     items.map(({ knowledge, ...fields }) => {
-      const prior = previous.find((d) => d.name.toLowerCase() === fields.name.toLowerCase());
+      const prior = previous.find((d) => d.name === fields.name);
       return {
         ...fields,
         ...(knowledge ? { knowledge: stamp(knowledge, now, prior?.knowledge) } : {}),

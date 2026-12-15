@@ -170,11 +170,11 @@ export type Tool = z.infer<typeof tool>;
 // Replace the selected stack while keeping observations on retained packages.
 export function mergeStack(previous: Tool[], incoming: Tool[], now: string) {
   return incoming.map((next) => {
-    const old = previous.find((item) => item.name.toLowerCase() === next.name.toLowerCase());
+    // A library and the service it connects to can differ only in case.
+    const old = previous.find((item) => item.name === next.name);
     const merged = { ...old, ...next };
     if (
       old &&
-      old.name === merged.name &&
       old.version === merged.version &&
       old.category === merged.category &&
       old.knowledge === merged.knowledge

@@ -52,7 +52,7 @@ Example arguments for `update_dependency` in a fictional workspace with an exist
 }
 ```
 
-Omit `knowledge` to preserve it. Include the complete retained list when replacing it, or send an empty array to clear it. To change stack membership, use `update_app` with every retained item as `{name, version, category?, knowledge?}`. Retained names keep omitted metadata. Keep version labels separate from the workspace version. Use `get_app` to check the result. The project summary aggregates open suggestions for older clients. Each suggestion has an app ID and an app/rule key.
+Omit `knowledge` to preserve it. Include the complete retained list when replacing it, or send an empty array to clear it. To change stack membership, use `update_app` with every retained item as `{name, version, category?, knowledge?}`. Names match exactly, including case. Retained names keep omitted metadata. Keep version labels separate from the workspace version. Use `get_app` to check the result. The project summary aggregates open suggestions for older clients. Each suggestion has an app ID and an app/rule key.
 
 ## Agent skills
 

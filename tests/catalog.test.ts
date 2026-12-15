@@ -4,6 +4,7 @@ import {
   agentSnapshot,
   catalog,
   formatTool,
+  mergeStack,
   parseStack,
   snapshotSchema,
   suggestions,
@@ -53,4 +54,16 @@ test("entries must belong to their project", () => {
   const data = structuredClone(sample);
   data.projects[0].entries[0].appId = data.projects[1].apps[0].id;
   assert.equal(catalog.safeParse(data).success, false);
+});
+
+test("an SDK and its service keep separate categories and observations after stack edits", () => {
+  const updatedAt = "2026-01-02T00:00:00.000Z";
+  const knowledge = [{ title: "Transport", body: "HTTPS", source: "client.ts", updatedAt }];
+  const before = [
+    { name: "tide", version: "1.0.0", category: "Clients", knowledge, updatedAt },
+    { name: "Tide", version: "", category: "Services", updatedAt },
+  ];
+  const now = "2026-01-04T00:00:00.000Z";
+  const after = mergeStack(before, parseStack("Tide, tide@1.2.0"), now);
+  assert.deepEqual(after, [before[1], { ...before[0], version: "1.2.0", updatedAt: now }]);
 });
