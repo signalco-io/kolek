@@ -34,6 +34,7 @@ import {
   versionMatches,
 } from "../lib/catalog";
 import { AgentPrompt } from "./agent-prompt";
+import { CardCover } from "./card-cover";
 import { stamp } from "./date";
 import type { EditorState } from "./editor";
 import { Emblem, Scenery } from "./identity";
@@ -92,13 +93,15 @@ function Tags({ tags, max = 3 }: { tags: string[]; max?: number }) {
     </span>
   );
 }
-function Card({ p, actions }: { p: Project; actions: Actions }) {
+function Card({ p, actions, list }: { p: Project; actions: Actions; list: boolean }) {
   const count = p.apps.filter((a) => appSuggestions(p, a, actions.rules).some(isOpen)).length;
   return (
     <article className="card">
-      <div className="cover">
-        <Scenery cover={p.cover} screenshot={p.screenshot} priority />
-      </div>
+      {!list && (
+        <div className="cover" aria-hidden="true">
+          <CardCover cover={p.cover} screenshot={p.screenshot} />
+        </div>
+      )}
       <div className="card-body">
         <div className="spread card-tools">
           <Emblem cover={p.cover} favicon={p.favicon} />
@@ -235,7 +238,7 @@ export function Projects({ projects, actions }: { projects: Project[]; actions: 
       {shown.length ? (
         <div className={list ? "cards as-list" : "cards"}>
           {shown.map((p) => (
-            <Card p={p} actions={actions} key={p.id} />
+            <Card p={p} actions={actions} list={list} key={p.id} />
           ))}
         </div>
       ) : (

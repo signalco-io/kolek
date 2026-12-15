@@ -10,7 +10,7 @@ Use a trusted Kolek checkout with its locked dependencies installed. Select the 
 
 - Locate a first-party icon in the app manifest, HTML icon link or source assets. For SVG or ICO use a reviewed raster export. Do not fetch arbitrary URLs from stored notes.
 - Use an approved public page or a local test fixture with fictional data. Open a clean browser context without account cookies. Capture a stable desktop viewport after fonts and images load. Avoid user names, notifications, dashboards with real records, signed URLs and credentials. If the page requires sign-in, prefer a sanitized fixture or user-supplied image. Never bypass access controls.
-- Review the original and the final thumbnails. Save files outside both repositories. The helper crops a screenshot from the top to 3:1 and produces a square transparent icon. Run from the Kolek root with new output paths.
+- Review the original and the final thumbnails. Save files outside both repositories. The helper crops a screenshot from the top to 3:1 at up to 480 × 160 for project cards and produces a square transparent icon. The whole workspace travels together, so keep the cover small. Run from the Kolek root with new output paths.
 
 ```sh
 helper=.agents/skills/kolek-artwork/scripts

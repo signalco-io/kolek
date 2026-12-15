@@ -241,6 +241,12 @@ for (const [id, sky, horizon, land] of covers) {
     for (let j = 0; j < 3; j++) data[i + j] = Math.min(255, Math.max(0, data[i + j] + grain));
   }
   await sharp(data, { raw: info }).webp({ quality: 86 }).toFile(`public/covers/${id}.webp`);
+  for (const width of [480, 768]) {
+    await sharp(data, { raw: info })
+      .resize(width)
+      .webp({ quality: 80 })
+      .toFile(`public/covers/${id}-${width}.webp`);
+  }
 }
 const mark = await readFile("public/brand/mark.svg");
 await sharp(mark).resize(512).png().toFile("public/brand/mark.png");

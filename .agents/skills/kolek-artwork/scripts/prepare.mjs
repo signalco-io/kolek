@@ -9,7 +9,7 @@ export async function thumbnail(kind, file) {
   const info = await input.metadata();
   if (!["png", "jpeg", "webp"].includes(info.format))
     throw new Error("Supply a raster PNG, JPEG or WebP.");
-  for (const width of small ? [64, 48, 32] : [960, 800, 640, 480]) {
+  for (const width of small ? [64, 48, 32] : [480, 384]) {
     for (const quality of [84, 68, 50]) {
       const image = await input
         .clone()
