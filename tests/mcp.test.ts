@@ -36,8 +36,32 @@ test("stdio exposes ten read-only tools and re-reads only the selected snapshot"
     "list_technologies",
   ]);
   assert.ok(tools.every((t) => t.annotations?.readOnlyHint));
+  assert.ok(
+    tools.every(
+      (t) => t.outputSchema?.required?.includes("sample") && !t.outputSchema?.properties?.version,
+    ),
+  );
+  assert.match(client.getInstructions() ?? "", /read-only snapshot/);
+  assert.deepEqual((await client.listPrompts()).prompts.map((p) => p.name).sort(), [
+    "plan_scan",
+    "review_suggestion",
+  ]);
+  const start = await client.readResource({ uri: "kolek://guide/start" });
+  assert.doesNotMatch(JSON.stringify(start), /preview_suggestion|create_suggestion|Canopy/);
   const list = await client.callTool({ name: "list_projects", arguments: {} });
   assert.match(JSON.stringify(list.content), /Canopy/);
+  assert.deepEqual(
+    list.structuredContent,
+    JSON.parse((list.content as { text: string }[])[0].text),
+  );
+  const matches = await client.callTool({ name: "list_apps", arguments: { query: "GARDEN" } });
+  const result = matches.structuredContent;
+  assert.ok(result && typeof result === "object" && "total" in result);
+  assert.equal(result.total, 1);
+  assert.equal(
+    (await client.callTool({ name: "preview_suggestion", arguments: {} })).isError,
+    true,
+  );
   const read = () => client.callTool({ name: "get_project", arguments: { id: "forest" } });
   const byProjectId = await client.callTool({
     name: "get_project",
