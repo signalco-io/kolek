@@ -21,13 +21,23 @@ Kolek keeps a project's apps, stack, infrastructure notes and decisions together
 
 After installing dependencies, run `node scripts/kolek.ts --authorize list_projects` to review access in your browser and run one read-only query. See the [CLI and OAuth guide](docs/mcp.md#discovery-and-local-oauth), [OpenAPI document](https://kolek-seven.vercel.app/openapi.json) and [MCP manifest](https://kolek-seven.vercel.app/.well-known/mcp.json). Keep results private.
 
+## Use your workspace on another device
+
+If your passkey is available there, choose **Sign in with passkey**. Otherwise, link the new browser to the same account.
+
+1. On the new device, choose [Link this device](https://kolek-seven.vercel.app/?access=link) → **Show device code**. Keep the tab open. The code expires in five minutes.
+2. On the signed-in device, open **Account → Manage passkeys → Link a device**. Enter the code, name the new passkey and choose **Approve device**. Verify with an existing passkey. Only approve a code you see on your own device.
+3. On the new device, choose **Save passkey and sign in**. Save the passkey with a provider you can use there. Both devices now open the same workspace.
+
+To add a spare on your current device, choose **Account → Manage passkeys → Add passkey**. You can rename a passkey or remove one you no longer use. To remove the passkey you signed in with, first sign in with a different one. Removal blocks all synced copies and their browser sessions on the next request. Revoke agent access separately.
+
 ## Where your data lives
 
 Kolek opens your [private cloud workspace](docs/hosting.md) after sign-in. Edits save directly to Azure Cosmos DB. Open **Account** or select the workspace name in the sidebar to reach **Workspace settings**. Edit **Workspace name** and choose **Save name** to rename it.
 
 On the same page you can back up the latest save to Azure Blob Storage, download a private file, restore a backup, manage MCP access or sign out. Restoring replaces the workspace after confirmation.
 
-Kolek no longer reads or writes a browser catalog. Any old browser-only data stays untouched and is never imported automatically. Creating another account starts a separate workspace. Use your original passkey to sign in on another device. A passkey belongs to the current hostname.
+Kolek no longer reads or writes a browser catalog. Any old browser-only data stays untouched and is never imported automatically. Creating another account starts a separate workspace. A passkey belongs to the current hostname.
 
 Keep passwords, private keys, signed URLs and tokens out of Kolek. Record the role to request and where to request it. Some common credential formats are rejected. Downloaded JSON files are unencrypted. Treat exports as private and review them before sharing.
 

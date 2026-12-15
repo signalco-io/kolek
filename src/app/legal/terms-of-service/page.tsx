@@ -15,9 +15,10 @@ export default function Terms() {
       <h2>Access and recovery</h2>
       <p>
         Anyone can create a free private workspace with a passkey. Check the site address before
-        registering. Protect your passkey, sign out on shared devices and report unexpected access
-        to <Email to="security" />. Passkeys are tied to the host. There is no email reset and a
-        lost passkey may leave you unable to recover the workspace.
+        registering. Only link devices you control. Protect your passkeys, sign out on shared
+        devices and report unexpected access to <Email to="security" />. Passkeys are tied to the
+        host. There is no email reset. If you lose all your passkeys, you may be unable to recover
+        the workspace.
       </p>
       <h2>Your projects and agents</h2>
       <p>

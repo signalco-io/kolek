@@ -52,12 +52,18 @@ The server uses [Vercel OIDC](https://vercel.com/docs/oidc/azure) and a producti
 
 ## Access and limits
 
-- Each new discoverable passkey creates an independent personal workspace. The server verifies origin, relying party and user verification. Challenges expire in three minutes and are consumed once. An eight-hour HTTP-only secure session cookie is separate from project data. Sign out after use.
+- Creating an account starts a personal workspace. Up to 20 named passkeys can access it. The server verifies origin, relying party and user verification. Challenges expire in three minutes and are consumed once. An eight-hour HTTP-only secure session cookie is separate from project data. Sign out after use.
 - The browser reads the catalog after sign-in and on reload. Returning focus to the window also refreshes it when no editor is open. Each change includes the last workspace version. If another tab, device or agent has written since that read, copy any unsaved text, reload and reconcile the change. There is no automatic conflict merge.
 - Links use query parameters on the static root. Project, app and entry IDs are visible in browser history. The server requires the matching account for access. Never put secrets in links.
 - Keep the compact catalog under 3.5 MiB. The browser shows its size in Account. MCP request bodies have a separate 1 MiB limit. Split large scans into reviewed batches by manifest path. The user-managed Blob backup preserves pins, artwork and suggestion decisions. Azure soft delete and continuous restore use seven-day retention. Treat backup files as private. Never store secrets.
-- Passkeys are tied to the host. A domain change or lost passkey may require a new workspace. Keep a local backup. No email recovery, account linking or public directory exists.
+- Passkeys are tied to the host. A domain change or loss of all passkeys may require a new workspace. Keep a local backup. There is no email recovery, account merging or public directory.
 - Signalco allows public passkey registration. New installations default to closed registration. Operators can [open registration or issue single-use invitations](../infra/README.md#registration). Public registration allows anyone to create a private workspace and can increase storage and request costs.
+
+## Passkeys and linked devices
+
+[Linking a device](../README.md#use-your-workspace-on-another-device) works independently of public registration. The new tab keeps a random secret in memory. The server stores hashes of the device code and secret in a five-minute request. An active session must approve that specific request with a fresh passkey assertion. The requesting tab then registers a passkey. Signing out of the approving session before completion cancels the approval. Keep codes, secrets and authentication payloads out of URLs and logs.
+
+Existing key records and workspace IDs stay in place. A session from before the change needs an additional passkey check to manage credentials. The workspace’s `passkeys` document is created on demand. Conditional writes serialize changes to the list. A newly linked key has no access until listed. Removed credentials keep their reserved identifiers and verification records to prevent reassignment. Each authenticated request checks membership. After a removal, sessions without a credential binding must also sign in again. Account credentials stay outside backups and MCP exports.
 
 ## Inventory persistence
 
@@ -71,7 +77,7 @@ No GitHub credentials, CI service, dependency registry mirror or queue are requi
 
 ## Rollback
 
-Return Vercel to a previously verified deployment without destroying the Pulumi stack. Choose a version that preserves the current catalog fields and supports its storage encoding. An older build that only understands uncompressed records cannot read a compressed workspace. Verify the home page and brand guide, a disposable workspace edit and the expected unauthenticated API response. Never restore cloud data as a side effect of a code rollback.
+Return Vercel to a previously verified deployment without destroying the Pulumi stack. Once passkey management has been used, only deploy versions that enforce the passkey list and session revocations. Earlier releases ignore removals. Choose a version that preserves the current catalog fields and supports its storage encoding. An older build that only understands uncompressed records cannot read a compressed workspace. Verify the home page and brand guide, a disposable workspace edit and the expected unauthenticated API response. Never restore cloud data as a side effect of a code rollback.
 
 ## Feedback
 

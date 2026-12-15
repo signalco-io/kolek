@@ -7,6 +7,7 @@ import { hostedOrigin, policies } from "../lib/site";
 import { AgentPrompt } from "./agent-prompt";
 import { Scenery } from "./identity";
 import { LandingExamples } from "./landing-examples";
+import { LinkDevice } from "./link-device";
 import { Route, visit } from "./navigation";
 import { PublicPage } from "./public-page";
 import "./access.css";
@@ -75,9 +76,11 @@ function AccessForm({ registration, load, problem, loading, preview }: AccessPro
   const register = registration !== "closed" && (access === "register" || access === "invite");
   const useInvite = register && (registration === "invite" || access === "invite");
   const search = new URLSearchParams(params);
-  if (register) search.delete("access");
+  if (register || access === "link") search.delete("access");
   else search.set("access", "register");
   const target = search.size ? `/?${search}` : "/";
+  search.set("access", "link");
+  const linkTarget = `/?${search}`;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   async function authenticate(invite: string) {
@@ -108,6 +111,7 @@ function AccessForm({ registration, load, problem, loading, preview }: AccessPro
     }
   }
   if (loading) return <Waiting />;
+  if (!problem && access === "link") return <LinkDevice target={target} load={load} />;
   return (
     <>
       <div className="access-content">
@@ -170,6 +174,19 @@ function AccessForm({ registration, load, problem, loading, preview }: AccessPro
                     : "Sign in with passkey"}
               </button>
             </form>
+            {!register && (
+              <div className="auth-switch">
+                <Route
+                  href={linkTarget}
+                  onClick={(event) => {
+                    if (busy) event.preventDefault();
+                    else setError("");
+                  }}
+                >
+                  Link this device <ArrowRight />
+                </Route>
+              </div>
+            )}
             {registration !== "closed" && (
               <div className="auth-switch">
                 {register ? "Already registered?" : "New to Kolek?"}{" "}
