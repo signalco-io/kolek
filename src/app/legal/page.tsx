@@ -8,13 +8,13 @@ export default function Legal() {
     <Document page="legal">
       <p>
         Aleksandar Toplek operates <a href={hostedOrigin}>Kolek</a> personally from Croatia as a
-        Signalco project. These policies cover the invitation-only service at{" "}
+        Signalco project. These policies cover the hosted service at{" "}
         {new URL(hostedOrigin).hostname}. If you use another copy of Kolek, contact the person or
         organisation running that site.
       </p>
       <h2 id="contact">Contact</h2>
       <p>
-        For help with invitations, access, service complaints or questions about these terms, email{" "}
+        For help with registration, access, service complaints or questions about these terms, email{" "}
         <Email to="contact" />. Include enough detail to identify the issue and tell us how you
         would like it resolved. Leave out credentials and private exports.
       </p>

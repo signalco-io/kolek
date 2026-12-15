@@ -64,9 +64,14 @@ const action = z.discriminatedUnion("op", [
 const inviteError = () =>
   new Problem(403, "Use a valid, unused invitation code to create a passkey.");
 
-// Only the expiry and hash reach deployment settings and challenge records.
+function registration(policy?: string) {
+  if (!policy) return "closed";
+  return policy.split(",", 1)[0] === "enabled" ? "open" : "invite";
+}
+
+// A supplied invitation must still be valid when public registration is open.
 function checkInvite(policy: string | undefined, hash: unknown) {
-  if (policy === "enabled") return;
+  if (hash === undefined && registration(policy) === "open") return;
   if (!policy) throw new Problem(403, "New cloud workspaces are disabled.");
   if (typeof hash !== "string" || !/^[a-f0-9]{64}$/.test(hash)) throw inviteError();
   const invitation = invitations(policy).find((i) => i.hash === hash);
@@ -301,9 +306,7 @@ export async function cloud(
       return json(
         {
           error: error.message,
-          ...(error.status === 401
-            ? { registration: enrollment === "enabled" ? "open" : enrollment ? "invite" : "closed" }
-            : {}),
+          ...(error.status === 401 ? { registration: registration(enrollment) } : {}),
         },
         error.status,
       );

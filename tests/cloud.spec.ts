@@ -28,7 +28,7 @@ test("register a virtual passkey, save automatically, back up, sign out, sign in
   const invite = random();
   const seed = `klk_seed_${random()}`;
   const preload = test.info().project.name === "desktop";
-  const enrollment = `${Date.now() + 60000}.${digest(invite)}${preload ? `.${digest(seed)}` : ""}`;
+  let enrollment = `${Date.now() + 60000}.${digest(invite)}${preload ? `.${digest(seed)}` : ""}`;
   if (preload) {
     const { owner } = await authenticate(store, seed, enrollment);
     await store.create({
@@ -107,6 +107,11 @@ test("register a virtual passkey, save automatically, back up, sign out, sign in
   await page.getByLabel("Invitation code").fill(invite);
   await button("Create passkey").click();
   await expect(page.getByText(/valid, unused invitation/)).toBeVisible();
+  enrollment = `enabled,${enrollment}`;
+  await page.goto(`${origin}/?access=invite`);
+  await page.getByLabel("Invitation code").fill(invite);
+  await button("Create passkey").click();
+  await expect(page.getByText(/valid, unused invitation/)).toBeVisible();
   await page.getByRole("link", { name: "Sign in", exact: true }).click();
   await button("Sign in with passkey").click();
   await expect(page.getByRole("article")).toHaveCount(preload ? 6 : 1);
@@ -114,4 +119,17 @@ test("register a virtual passkey, save automatically, back up, sign out, sign in
   await expect(page.getByLabel("Workspace name")).toHaveValue("Cloudberry");
   await button("Load backup").click();
   await expect(button("Replace workspace")).toBeVisible();
+  await button("Cancel").click();
+  await button("Sign out").click();
+
+  await page.getByRole("link", { name: "Create account" }).click();
+  await expect(button("Create passkey")).toBeVisible();
+  await expect(page.getByLabel("Invitation code")).toHaveCount(0);
+  await button("Create passkey").click();
+  await expect(button("New project")).toBeVisible();
+  await expect(page.getByRole("article")).toHaveCount(0);
+  await account.click();
+  await expect(page.getByLabel("Workspace name")).toHaveValue("My workspace");
+  await button("Load backup").click();
+  await expect(page.getByText("No cloud backup exists yet.")).toBeVisible();
 });

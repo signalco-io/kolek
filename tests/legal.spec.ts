@@ -42,12 +42,14 @@ test("registration links to hosted terms and privacy without exposing workspace 
     const path = new URL(route.request().url()).pathname;
     if (path === "/api/cloud/") {
       requests.push(path);
-      return route.fulfill({ status: 401, json: { registration: "invite" } });
+      return route.fulfill({ status: 401, json: { registration: "open" } });
     }
     const response = await route.fetch({ url: `http://127.0.0.1:4051${path}` });
     await route.fulfill({ response });
   });
   await page.goto(`${hostedOrigin}/?access=register`);
+  await expect(page.getByRole("button", { name: "Create passkey" })).toBeVisible();
+  await expect(page.getByLabel("Invitation code")).toHaveCount(0);
   const links = page.locator("form").getByRole("link");
   await expect(links).toHaveCount(2);
   await expect(links.first()).toHaveAttribute("href", policies.terms.path);

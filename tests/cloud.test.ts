@@ -132,6 +132,40 @@ test("a failed assertion consumes its challenge", async () => {
   assert.equal((await request({ op: "finish", response: { id: "fake" } }, token)).status, 401);
   assert.equal(docs.size, 0);
 });
+test("public registration requires explicit opt-in and rechecks the policy at completion", async () => {
+  const { request, docs } = fixture();
+  const invite = random();
+  const entry = `${Date.now() + 60000}.${digest(invite)}`;
+  const begin = { op: "begin", mode: "register" };
+  for (const [policy, expected] of [
+    ["", "closed"],
+    [entry, "invite"],
+    [`${entry},enabled`, "invite"],
+    ["enabled", "open"],
+    [`enabled,${entry}`, "open"],
+  ]) {
+    const read = await request({ op: "read" }, "", origin, policy);
+    assert.equal(read.status, 401);
+    assert.equal((await read.json()).registration, expected);
+    const started = await request(begin, "", origin, policy);
+    assert.equal(started.status, expected === "open" ? 200 : 403);
+    if (expected !== "open") continue;
+    const token = started.headers.get("set-cookie")?.split(";")[0].split("=")[1];
+    const finish = { op: "finish", response: { id: "fake" } };
+    assert.equal((await request(finish, token, origin, entry)).status, 403);
+  }
+  assert.equal(docs.size, 0);
+  const mixed = `enabled,${entry}`;
+  assert.equal((await request({ ...begin, invite: "wrong" }, "", origin, mixed)).status, 403);
+  const started = await request({ ...begin, invite }, "", origin, mixed);
+  assert.equal(started.status, 200);
+  assert.equal([...docs.values()][0].inviteHash, digest(invite));
+  const token = started.headers.get("set-cookie")?.split(";")[0].split("=")[1];
+  const finish = { op: "finish", response: { id: "fake" } };
+  assert.equal((await request(finish, token, origin, "enabled")).status, 403);
+  assert.equal(docs.size, 0);
+});
+
 test("invite-only enrollment checks expiry and revocation without storing the code", async () => {
   const { request, docs } = fixture();
   const invite = random();
