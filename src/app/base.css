@@ -215,6 +215,21 @@ small {
   }
 }
 
+.public-links,
+.legal-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 16px;
+  color: var(--secondary);
+  font-size: 13px;
+}
+.public-links a {
+  padding: 6px 0;
+}
+.public-links a:hover {
+  text-decoration: underline;
+}
 .feedback:hover,
 .feedback:focus-visible {
   color: var(--accent);

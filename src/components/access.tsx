@@ -2,11 +2,23 @@ import { ArrowRight, Fingerprint, KeyRound, RefreshCw } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { type Enrollment, request } from "../lib/session";
+import { hostedOrigin, policies } from "../lib/site";
 import { AgentPrompt } from "./agent-prompt";
 import { Appearance } from "./appearance";
 import { Feedback } from "./feedback";
 import { Logo, Scenery } from "./identity";
+import { LegalLinks } from "./legal-links";
 import { Route, visit } from "./navigation";
+
+export function AccessFooter() {
+  return (
+    <footer className="public-links">
+      <a href="/brand/">Brand guide</a>
+      <a href="https://github.com/signalco-io/kolek">GitHub</a>
+      <LegalLinks />
+    </footer>
+  );
+}
 
 export function Access({
   registration,
@@ -114,6 +126,13 @@ export function Access({
                     />
                   </label>
                 )}
+                {register && window.location.origin === hostedOrigin && (
+                  <small className="registration-terms">
+                    By creating a hosted account, you agree to the{" "}
+                    <a href={policies.terms.path}>terms of service</a>. See how we handle your data
+                    in the <a href={policies.privacy.path}>privacy policy</a>.
+                  </small>
+                )}
                 {error && <p role="alert">{error}</p>}
                 <button type="submit" className="button primary" disabled={busy}>
                   {register ? <KeyRound /> : <Fingerprint />}
@@ -147,10 +166,7 @@ export function Access({
           </div>
         )}
       </main>
-      <footer>
-        <a href="/brand/">Brand guide</a> ·{" "}
-        <a href="https://github.com/signalco-io/kolek">GitHub</a>
-      </footer>
+      <AccessFooter />
     </div>
   );
 }

@@ -8,6 +8,14 @@ Link previews use the public Kolek mark at `https://kolek-seven.vercel.app/brand
 
 The Signalco Vercel project uses the repository root, the Other preset and [vercel.json](../vercel.json). Git integration builds main for production. The static export and [Vercel Node functions](https://vercel.com/docs/functions/runtimes/node-js) in `api/cloud.ts` and `api/mcp.ts` deploy together. They run in Dublin only on requests. GitHub Actions runs tests independently. Builds and traffic can incur charges.
 
+## Public policies and search
+
+The [legal notice](../src/app/legal/page.tsx) and policies under `/legal/` describe the invitation-only Signalco installation. They work without JavaScript, an account or API access. Vercel permanently redirects `/privacy/`, `/cookies/` and `/terms/` to their full policy URLs. On other static hosts, configure equivalent redirects if you need these shortcuts. The canonical paths in [site.ts](../src/lib/site.ts) match the exported directories. The sitemap excludes API routes and workspace query strings.
+
+For a fork, set `KOLEK_SITE_ORIGIN` to your public HTTPS origin at build time for canonical links, `robots.txt` and `sitemap.xml`. It defaults to `https://kolek-seven.vercel.app`. This setting does not enable feedback or change the operator. Replace the legal text, contact addresses, registration notice and [security.txt](../public/.well-known/security.txt) before inviting users. Review the security contact and renew the expiry before 1 November 2027. Confirm your host serves `/.well-known/security.txt` as plain text.
+
+The hosted contact, privacy and security aliases forward through Cloudflare Email Routing on `signalco.io`. Keep the destination private. Review retention, provider agreements, transfer safeguards and the deletion procedure before accepting a data processing agreement. Record the written confirmation and the customer’s contact separately from the inventory.
+
 ## Account storage
 
 Build with `NEXT_PUBLIC_KOLEK_CLOUD=enabled` to remove the standalone read-only preview. The [Pulumi project](../infra/README.md) creates the Azure data services in West Europe. Sign-in is available only in the configured production deployment. Keep preview and development disconnected. No custom domain or DNS is provisioned.
@@ -52,4 +60,4 @@ Return Vercel to a previously verified deployment without destroying the Pulumi 
 
 The production app and brand guide load a pinned [uier toolbar](https://github.com/signalco-io/uier/tree/main/packages/toolbar) only at `https://kolek-seven.vercel.app`. Invited reviewers can use the megaphone to send feedback, report a bug or request a change. Check the automatic screenshot and remove it before sending if it includes private data. The invitation and agent controls are excluded from automatic captures.
 
-For another deployment, set your own production origin, public project code, script URL and matching integrity value from the uier installation guide in `src/components/feedback.tsx`. Update the allowed origins in `vercel.json` and the production fixture in `tests/feedback.spec.ts`. Check the installation from the project in uier. A pinned release requires manual updates. Review the pin when updating the toolbar or changing the site address.
+For another deployment, set your own `hostedOrigin` in `src/lib/site.ts` and replace the public project code, script URL and matching integrity value in `src/components/feedback.tsx` together. Update the allowed origins in `vercel.json` and the production fixture in `tests/feedback.spec.ts`. Check the installation from the project in uier. A pinned release requires manual updates. Review the pin when updating the toolbar or changing the site address.

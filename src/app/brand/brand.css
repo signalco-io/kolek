@@ -15,6 +15,11 @@
 .brand-page section {
   margin-top: 42px;
 }
+.brand-page footer {
+  margin-top: 50px;
+  border-top: 1px solid var(--line);
+  padding-top: 20px;
+}
 .brand-page h2 {
   margin-bottom: 20px;
   font-size: 23px;
