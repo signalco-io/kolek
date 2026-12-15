@@ -4,6 +4,8 @@
 
 Run Node.js 26 with pnpm 11.29.0, install the locked dependencies and run `pnpm build`. Any HTTPS static host can serve `out/` with directory index files. The home page and brand guide use local assets. A clean checkout needs no environment variables.
 
+Link previews use the public Kolek mark at `https://kolek-seven.vercel.app/brand/mark.png` by default. To serve the preview from your own host, set `KOLEK_SITE_ORIGIN` to its HTTPS origin before building.
+
 The Signalco Vercel project uses the repository root, the Other preset and [vercel.json](../vercel.json). Git integration builds main for production. The static export and [Vercel Node functions](https://vercel.com/docs/functions/runtimes/node-js) in `api/cloud.ts` and `api/mcp.ts` deploy together. They run in Dublin only on requests. GitHub Actions runs tests independently. Builds and traffic can incur charges.
 
 ## Account storage

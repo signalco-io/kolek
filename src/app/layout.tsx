@@ -6,6 +6,10 @@ export const metadata: Metadata = {
   title: { default: "Kolek · Projects", template: "%s · Kolek" },
   description:
     "Keep your apps, stack and project knowledge together. Open-source software inventory for people and AI agents.",
+  metadataBase: new URL(process.env.KOLEK_SITE_ORIGIN || "https://kolek-seven.vercel.app"),
+  openGraph: {
+    images: [{ url: "/brand/mark.png", width: 512, height: 512, alt: "Kolek" }],
+  },
   icons: { icon: "/brand/mark.svg", apple: "/brand/touch.png" },
 };
 export default function Layout({ children }: { children: React.ReactNode }) {
