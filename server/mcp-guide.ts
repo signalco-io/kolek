@@ -35,7 +35,7 @@ export function kolekServer(scope: Access) {
     "Read kolek://guide/start for workflows and kolek://guide/skills for official skills.",
     safety,
   ].join(" ");
-  const server = new McpServer({ name: "kolek", version: "0.6.0" }, { instructions });
+  const server = new McpServer({ name: "kolek", version: "0.7.0" }, { instructions });
 
   function guide(name: string, title: string, description: string, text: string) {
     const uri = `kolek://guide/${name}`;
@@ -58,7 +58,7 @@ export function kolekServer(scope: Access) {
       scope !== "snapshot" &&
         "Use preview_suggestion for a proposed rule. Set technology and a semver range. Set requires for another stack item on the same app, or ecosystem to match a registry package by exact name.",
       scope === "write" &&
-        "Before creating a rule, check all preview pages and existingId. Complete a suggestion only after verification, using its exact open app/rule key.",
+        "Before creating a rule, check all preview pages and existingId. Use the exact open key from get_app. Call ignore_suggestion only when the user asks to ignore or defer that app’s match. Call complete_suggestion only after verifying the work.",
       scope === "snapshot" ? "Follow nextOffset until null." : pagination,
       safety,
       `[MCP reference](${repository}/docs/mcp.md)`,

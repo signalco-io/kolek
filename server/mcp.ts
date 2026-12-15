@@ -15,6 +15,7 @@ import {
   evidence,
   favicon,
   id,
+  isOpen,
   labels,
   lifecycle,
   locations,
@@ -30,6 +31,7 @@ import {
   serviceInput,
   stampLinks,
   suggestionKey,
+  suggestions,
   tool,
 } from "../src/lib/catalog.ts";
 import { authenticate } from "./agents.ts";
@@ -95,12 +97,21 @@ function observedStack(previous: App["stack"], items: z.infer<typeof stack>, now
   );
 }
 const project = { projectId: id, version };
+const suggestion = { ...project, appId: id.optional(), key: suggestionKey };
 
 const missing = (kind: string) => new Problem(404, `${kind} not found.`);
 function byId<T extends { id: string }>(values: T[], key: string, kind: string) {
   const target = values.find((v) => v.id === key);
   if (!target) throw missing(kind);
   return target;
+}
+function openSuggestion(data: Catalog, projectId: string, key: string, appId?: string) {
+  const project = byId(data.projects, projectId, "Project");
+  const match = suggestions(project, data.rules).find(
+    (s) => s.key === key && (!appId || s.appId === appId) && isOpen(s),
+  );
+  if (!match) throw missing("Open suggestion");
+  return { project, appId: match.appId };
 }
 function patch<T extends object>(target: T, fields: Partial<T>, timestamp: string) {
   const changes = Object.entries(fields).filter(([, v]) => v !== undefined);
@@ -264,7 +275,10 @@ export function tools(store: Store, owner: string, write: boolean) {
         annotations: {
           readOnlyHint: false,
           destructiveHint:
-            key === "record_scan" || key.startsWith("update") || key.startsWith("set_"),
+            key === "record_scan" ||
+            key === "ignore_suggestion" ||
+            key.startsWith("update") ||
+            key.startsWith("set_"),
           idempotentHint: false,
           openWorldHint: false,
         },
@@ -421,26 +435,24 @@ export function tools(store: Store, owner: string, write: boolean) {
     },
   );
   change(
+    "ignore_suggestion",
+    "Ignore or defer one open suggestion for one app only when explicitly requested. Use the exact key from get_app. This hides the match from agents until a person restores it in Suggestions → Ignored. It does not mark the work complete.",
+    suggestion,
+    (data, { projectId, appId, key }) => {
+      const target = openSuggestion(data, projectId, key, appId);
+      target.project.ignored.push(key);
+      return { projectId, appId: target.appId, key };
+    },
+  );
+  change(
     "complete_suggestion",
     "Close one open suggestion only after completing and validating the work. Supply its exact key, what changed and the checks that passed.",
-    {
-      ...project,
-      appId: id.optional(),
-      key: suggestionKey,
-      summary: evidence,
-      verification: evidence,
-    },
+    { ...suggestion, summary: evidence, verification: evidence },
     (data, { projectId, appId, key, summary, verification }, now) => {
-      const p = byId(data.projects, projectId, "Project");
-      if (
-        !context(p, data.rules).suggestions.some(
-          (s) => s.key === key && (!appId || s.appId === appId),
-        )
-      )
-        throw missing("Open suggestion");
-      p.completed ??= [];
-      p.completed.push({ key, summary, verification, completedAt: now });
-      return { projectId, appId: key.split("/")[0], key };
+      const target = openSuggestion(data, projectId, key, appId);
+      target.project.completed ??= [];
+      target.project.completed.push({ key, summary, verification, completedAt: now });
+      return { projectId, appId: target.appId, key };
     },
   );
   change(

@@ -90,7 +90,9 @@ function Review({ grant }: { grant: AuthorizationRequest }) {
         <p>Read all projects, apps, notes and services and preview suggestions.</p>
         {write && (
           <p>
-            <strong>Also change records, create suggestions and mark work complete.</strong>
+            <strong>
+              Also change records, create or ignore suggestions and mark work complete.
+            </strong>
           </p>
         )}
       </div>

@@ -165,6 +165,11 @@ test("authenticated guides and prompts describe the current scope without readin
   const editor = await connect(await issue("write"));
   t.after(() => editor.client.close());
   assert.match(editor.client.getInstructions() ?? "", /edit access/);
+  assert.doesNotMatch(JSON.stringify(start), /ignore_suggestion/);
+  assert.match(
+    JSON.stringify(await editor.client.readResource({ uri: "kolek://guide/start" })),
+    /ignore_suggestion/,
+  );
   assert.match(
     JSON.stringify(await editor.client.getPrompt({ name: "update_inventory" })),
     /record_scan/,
@@ -181,7 +186,7 @@ test("versioned edits through the SDK preserve ignored decisions and reject inva
   const token = await issue("write");
   const { client, call } = await connect(token);
   t.after(() => client.close());
-  assert.equal((await client.listTools()).tools.length, 25);
+  assert.equal((await client.listTools()).tools.length, 26);
   const get = () => call("get_project", { projectId: p.id });
   const initial = await get();
   assert.equal(
@@ -253,6 +258,55 @@ test("draft access is limited to the configured invitation until claim", async (
   await assert.rejects(authenticate(store, seed, policy));
 });
 
+test("edit access can ignore only one current app match without recording completion", async (t) => {
+  const { connect, owner, issue, store } = fixture();
+  const data = structuredClone(sample);
+  const [p, other] = data.projects;
+  const [a, b, unrelated] = p.apps;
+  b.stack = structuredClone(a.stack);
+  await store.create({ ownerId: owner, id: "catalog", data });
+  const { client, call } = await connect(await issue("write"));
+  const reader = await connect(await issue("read"));
+  t.after(() => client.close());
+  t.after(() => reader.client.close());
+  const ids = { projectId: p.id, appId: a.id };
+  const read = () => reader.call("get_app", ids);
+  const { version, app } = await read();
+  const [match, remaining] = app.suggestions;
+  const args = { ...ids, version, key: match.key };
+  await reader.call("ignore_suggestion", args, true);
+  for (const patch of [
+    { projectId: other.id },
+    { appId: b.id },
+    { key: match.id },
+    { appId: unrelated.id, key: `${unrelated.id}/${match.id}` },
+    { summary: "Not a completion" },
+  ]) {
+    await call("ignore_suggestion", { ...args, ...patch }, true);
+  }
+  const saved = await call("ignore_suggestion", args);
+  assert.notEqual(saved.version, version);
+  assert.equal(saved.projectId, p.id);
+  assert.equal(saved.appId, a.id);
+  assert.equal(saved.key, match.key);
+  assert.match(await call("ignore_suggestion", { ...args, key: remaining.key }, true), /409/);
+  await call("ignore_suggestion", { ...args, version: saved.version }, true);
+  const after = await read();
+  assert.equal(after.version, saved.version);
+  assert.deepEqual(after.app.suggestions, [remaining]);
+  assert(!("ignored" in after.app));
+  const matches = await reader.call("list_apps", { projectId: p.id, suggestionId: match.id });
+  assert.deepEqual(
+    matches.apps.map((app: { id: string }) => app.id),
+    [b.id],
+  );
+  const record = await store.read(owner, "catalog");
+  assert(record);
+  const project = (record.data as typeof data).projects[0];
+  assert.deepEqual(project.ignored, [match.key]);
+  assert.deepEqual(project.completed ?? [], []);
+  assert.equal(project.updatedAt, saved.updatedAt);
+});
 test("only current open suggestions can be completed and require evidence", async (t) => {
   const { connect, owner, issue, store } = fixture();
   const data = structuredClone(sample);
@@ -285,6 +339,7 @@ test("only current open suggestions can be completed and require evidence", asyn
   assert.equal(done.key, open.key);
   assert.deepEqual((await read()).project.suggestions, []);
   await call("complete_suggestion", { ...args, version: done.version }, true);
+  await call("ignore_suggestion", { projectId: p.id, key: open.key, version: done.version }, true);
   const stored = await store.read(owner, "catalog");
   assert(stored);
   const saved = (stored.data as typeof data).projects[0];
@@ -602,11 +657,12 @@ test("filtered discovery, version ranges and scoped reusable suggestions", async
     version: completed.version,
   });
   assert.equal((await call("list_apps", { projectId: p.id, suggestionId })).apps[0].id, b.id);
-  const record = await store.read(owner, "catalog");
-  assert(record);
-  const saved = record.data as typeof data;
-  saved.projects[0].ignored.push(`${b.id}/${suggestionId}`);
-  await store.replace({ ...record, data: saved }, updated.version);
+  const ignored = await call("ignore_suggestion", {
+    projectId: p.id,
+    key: `${b.id}/${suggestionId}`,
+    version: updated.version,
+  });
+  assert.equal(ignored.appId, b.id);
   const read = await connect(await issue("read"));
   t.after(() => read.client.close());
   assert.equal((await read.call("list_suggestions", { projectId: p.id, suggestionId })).total, 0);

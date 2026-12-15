@@ -38,7 +38,11 @@ test("public MCP discovery links each scoped tool to its complete OpenAPI schema
   expect(manifest.tools).toContainEqual(
     expect.objectContaining({ name: "complete_suggestion", scope: "write" }),
   );
+  expect(manifest.tools).toContainEqual(
+    expect.objectContaining({ name: "ignore_suggestion", scope: "write" }),
+  );
   const schemas = spec.components.schemas;
+  expect(schemas.ignore_suggestion_input.required.sort()).toEqual(["key", "projectId", "version"]);
   const calls = schemas.CallTool.properties.params.oneOf;
   expect(calls).toHaveLength(manifest.tools.length);
   for (const [index, tool] of manifest.tools.entries()) {
