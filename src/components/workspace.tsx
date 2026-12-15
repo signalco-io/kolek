@@ -1,9 +1,68 @@
 import { ArrowUpRight, Download, Upload } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { agentSnapshot, type Catalog, catalog } from "../lib/catalog";
 import type { Remote, RequestCloud } from "../lib/session";
 import { CloudWorkspace } from "./cloud";
 import { Dialog } from "./dialog";
+import { visit } from "./navigation";
+
+export const defaultWorkspaceName = "My workspace";
+
+function WorkspaceName({
+  name,
+  save,
+  saving,
+}: {
+  name: string;
+  save: (name: string) => Promise<void>;
+  saving: boolean;
+}) {
+  const [draft, setDraft] = useState<string>();
+  const [error, setError] = useState("");
+  const [saved, setSaved] = useState(false);
+  const next = draft?.trim();
+  return (
+    <form
+      onSubmit={async (event) => {
+        event.preventDefault();
+        if (saving || !next || next === name) return;
+        try {
+          await save(next);
+          setDraft(undefined);
+          setSaved(true);
+        } catch (e) {
+          setError(e instanceof Error ? e.message : "Could not rename the workspace.");
+        }
+      }}
+    >
+      <div className="inline">
+        <label>
+          Workspace name
+          <input
+            required
+            maxLength={72}
+            value={draft ?? name}
+            disabled={saving}
+            onChange={(event) => {
+              setDraft(event.target.value);
+              setError("");
+              setSaved(false);
+            }}
+          />
+        </label>
+        <button
+          className="button primary"
+          type="submit"
+          disabled={saving || !next || next === name}
+        >
+          Save name
+        </button>
+      </div>
+      {error && <p role="alert">{error}</p>}
+      {saved && <small role="status">Workspace name saved.</small>}
+    </form>
+  );
+}
 
 function download(data: Catalog, backup = false) {
   const file = new Blob(
@@ -22,21 +81,29 @@ export function Workspace({
   remote,
   request,
   logout,
-  replace,
-  close,
+  save,
+  saving,
 }: {
   remote: Remote;
   request: RequestCloud;
   logout: () => void;
-  replace: (d: Catalog) => Promise<void>;
-  close: () => void;
+  save: (d: Catalog) => Promise<void>;
+  saving: boolean;
 }) {
   const data = remote.data;
   const size = new TextEncoder().encode(JSON.stringify(data)).length / 1024 / 1024;
-  const [saving, setSaving] = useState(false);
+  const name = data.workspaceName ?? defaultWorkspaceName;
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    heading.current?.focus({ preventScroll: true });
+  }, []);
   const [pending, setPending] = useState<{ target: string; value: Catalog } | null>(null);
   const [error, setError] = useState("");
   const fileInput = useRef<HTMLInputElement>(null);
+  function close() {
+    setPending(null);
+    setError("");
+  }
   async function restore(file: File) {
     setError("");
     try {
@@ -48,15 +115,95 @@ export function Workspace({
     }
   }
   return (
-    <Dialog title="My workspace" close={close}>
-      {pending ? (
-        <>
+    <div className="settings">
+      <h1 className="heading" ref={heading} tabIndex={-1}>
+        Workspace settings
+      </h1>
+      <WorkspaceName
+        name={name}
+        saving={saving}
+        save={(workspaceName) => save({ ...data, workspaceName })}
+      />
+      <section>
+        <h2>Cloud account</h2>
+        <p>
+          Project edits save to your account automatically.{" "}
+          {remote.updatedAt && <>Last saved {new Date(remote.updatedAt).toLocaleString()}.</>} Keep
+          credentials out of Kolek.
+        </p>
+        <small>{size.toFixed(2)} MiB of 3.5 MiB used · Private cloud workspace</small>
+        <CloudWorkspace
+          remote={remote}
+          request={request}
+          logout={logout}
+          pending={(target, value) => {
+            setError("");
+            setPending({ target, value });
+          }}
+        />
+      </section>
+      <section>
+        <h2>AI context</h2>
+        <p>
+          Download all projects, notes and open suggestions. Review the file before sharing it with
+          an agent.
+        </p>
+        <div className="inline">
+          <button type="button" className="button" onClick={() => download(data)}>
+            <Download />
+            Export context
+          </button>
+          <a
+            href="https://github.com/signalco-io/kolek/blob/main/docs/mcp.md"
+            target="_blank"
+            rel="noreferrer"
+          >
+            MCP setup <ArrowUpRight />
+          </a>
+        </div>
+      </section>
+      <section>
+        <h2>Private backup</h2>
+        <p>
+          Keep a full copy, including the workspace name, pins, artwork and suggestion decisions.
+          Only restore files you trust.
+        </p>
+        <div className="inline">
+          <button type="button" className="button" onClick={() => download(data, true)}>
+            <Download />
+            Back up
+          </button>
+          <button type="button" className="button" onClick={() => fileInput.current?.click()}>
+            <Upload />
+            Restore file
+          </button>
+        </div>
+        <input
+          hidden
+          ref={fileInput}
+          aria-label="Backup file"
+          type="file"
+          accept=".json,application/json"
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            event.target.value = "";
+            if (file) void restore(file);
+          }}
+        />
+        {!pending && error && <p role="alert">{error}</p>}
+      </section>
+      {pending && (
+        <Dialog title="Replace workspace?" close={saving ? undefined : close}>
           <p>
             Replace all projects, apps and notes in your account with {pending.target}? This cannot
             be undone.
           </p>
+          {pending.value.workspaceName && pending.value.workspaceName !== name && (
+            <p>The workspace name will change to {pending.value.workspaceName}.</p>
+          )}
+          {error && <p role="alert">{error}</p>}
           <div className="actions">
-            <button type="button" className="button" onClick={() => setPending(null)}>
+            <button type="button" className="button" onClick={close} disabled={saving}>
               Cancel
             </button>
             <button
@@ -64,82 +211,23 @@ export function Workspace({
               className="button destructive"
               disabled={saving}
               onClick={async () => {
-                setSaving(true);
+                const previous = location.href;
                 try {
-                  await replace(pending.value);
+                  await save({
+                    ...pending.value,
+                    workspaceName: pending.value.workspaceName ?? data.workspaceName,
+                  });
+                  if (location.href === previous) visit("/", true);
                 } catch (e) {
                   setError(String(e));
-                } finally {
-                  setSaving(false);
                 }
               }}
             >
               Replace workspace
             </button>
           </div>
-        </>
-      ) : (
-        <>
-          <p>
-            Changes save to your account automatically.{" "}
-            {remote.updatedAt && <>Last saved {new Date(remote.updatedAt).toLocaleString()}.</>}{" "}
-            Keep credentials out of Kolek.
-          </p>
-          <small>{size.toFixed(2)} MiB of 3.5 MiB used · Private cloud workspace</small>
-          <CloudWorkspace
-            remote={remote}
-            request={request}
-            logout={logout}
-            pending={(target, value) => setPending({ target, value })}
-          />
-          <h3>AI context</h3>
-          <p>
-            Download all projects, notes and open suggestions. Review the file before sharing it
-            with an agent.
-          </p>
-          <div className="inline">
-            <button type="button" className="button" onClick={() => download(data)}>
-              <Download />
-              Export context
-            </button>
-            <a
-              href="https://github.com/signalco-io/kolek/blob/main/docs/mcp.md"
-              target="_blank"
-              rel="noreferrer"
-            >
-              MCP setup <ArrowUpRight />
-            </a>
-          </div>
-          <h3>Private backup</h3>
-          <p>
-            Keep a full copy, including pins, artwork and suggestion decisions. Only restore files
-            you trust.
-          </p>
-          <div className="inline">
-            <button type="button" className="button" onClick={() => download(data, true)}>
-              <Download />
-              Back up
-            </button>
-            <button type="button" className="button" onClick={() => fileInput.current?.click()}>
-              <Upload />
-              Restore file
-            </button>
-          </div>
-          <input
-            hidden
-            ref={fileInput}
-            aria-label="Backup file"
-            type="file"
-            accept=".json,application/json"
-            onChange={(event) => {
-              const file = event.target.files?.[0];
-              event.target.value = "";
-              if (file) void restore(file);
-            }}
-          />
-        </>
+        </Dialog>
       )}
-      {error && <p role="alert">{error}</p>}
-    </Dialog>
+    </div>
   );
 }

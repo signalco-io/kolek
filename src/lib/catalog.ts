@@ -400,10 +400,13 @@ const project = z
     (p) => p.entries.every((e) => !e.appId || p.apps.some((a) => a.id === e.appId)),
     "Unknown app",
   );
+// Bump when an older browser would strip new fields on a whole-catalog write.
+export const inventoryVersion = 4;
 export const catalog = z
   .object({
     version: z.literal(1),
     sample: z.boolean(),
+    workspaceName: name.optional(),
     projects: z.array(project),
     rules: z.array(customRule).max(200).optional(),
   })

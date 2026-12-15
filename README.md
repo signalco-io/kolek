@@ -17,7 +17,9 @@ Kolek keeps a project's apps, stack, infrastructure notes and decisions together
 
 ## Where your data lives
 
-Kolek opens your [private cloud workspace](docs/hosting.md) after sign-in. Edits save directly to Azure Cosmos DB. Open **Account** to back up the latest save to Azure Blob Storage, download a private file, restore a backup, manage MCP access or sign out. Restoring replaces the workspace after confirmation.
+Kolek opens your [private cloud workspace](docs/hosting.md) after sign-in. Edits save directly to Azure Cosmos DB. Open **Account** or select the workspace name in the sidebar to reach **Workspace settings**. Edit **Workspace name** and choose **Save name** to rename it.
+
+On the same page you can back up the latest save to Azure Blob Storage, download a private file, restore a backup, manage MCP access or sign out. Restoring replaces the workspace after confirmation.
 
 Kolek no longer reads or writes a browser catalog. Any old browser-only data stays untouched and is never imported automatically. A preloaded invitation opens the existing cloud inventory immediately. A passkey belongs to the current hostname.
 

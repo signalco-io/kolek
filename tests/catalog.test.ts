@@ -17,6 +17,14 @@ test("the public examples and their AI export match the schemas", () => {
   assert.equal(data.projects.flatMap((p) => suggestions(p)).length, 4);
   assert.deepEqual(snapshotSchema.parse(agentSnapshot(data)), agentSnapshot(data));
 });
+test("workspace names use the catalog's name rules and stay out of agent snapshots", () => {
+  const data = catalog.parse({ ...sample, workspaceName: "  Cloudberry  " });
+  assert.equal(data.workspaceName, "Cloudberry");
+  assert.deepEqual(agentSnapshot(data), agentSnapshot(sample));
+  for (const workspaceName of ["   ", "password: dummy", "x".repeat(73)]) {
+    assert.equal(catalog.safeParse({ ...sample, workspaceName }).success, false);
+  }
+});
 test("scoped packages survive a round trip", () => {
   const text = "@scope/tool@2.0.0, @scope/base, PostgreSQL";
   assert.equal(parseStack(text).map(formatTool).join(", "), text);

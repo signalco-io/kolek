@@ -4,8 +4,9 @@ import { exampleScan } from "../src/lib/example-scan.ts";
 import { sample } from "../src/lib/sample.ts";
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+const account = (page: Page) => page.getByRole("link", { name: "Account", exact: true });
 test.beforeEach(async ({ page }, info) => {
-  const data = structuredClone(sample);
+  let data = structuredClone(sample);
   if (info.title.startsWith("create a hierarchy")) data.projects = [];
   if (info.title.startsWith("review")) {
     const p = data.projects[0];
@@ -31,8 +32,7 @@ test.beforeEach(async ({ page }, info) => {
     expect(route.request().headers()["x-kolek-session"]).toBe("test");
     if (cmd.version !== String(version))
       return route.fulfill({ status: 409, json: { error: "conflict" } });
-    data.projects = cmd.data.projects;
-    data.rules = cmd.data.rules;
+    data = cmd.data;
     await route.fulfill({
       json: { version: String(++version), updatedAt: new Date().toISOString() },
     });
@@ -106,7 +106,7 @@ test("create a hierarchy, protect notes, ignore a suggestion and reload", async 
   await expect(page.getByText("No open suggestions.")).toBeVisible();
   await button(page, "Ignored").click();
   await expect(button(page, "Restore")).toBeVisible();
-  await button(page, "Account").click();
+  await account(page).click();
   const download = page.waitForEvent("download");
   await button(page, "Export context").click();
   const file = await download;
@@ -115,26 +115,88 @@ test("create a hierarchy, protect notes, ignore a suggestion and reload", async 
   expect(body).toContain("Request viewer access");
   expect(body).not.toContain("Evaluate Cache Components");
   expect(body).not.toContain("dummy");
-  await button(page, "Close dialog").click();
+  await page.goBack();
   await button(page, "Restore").click();
   await expect(button(page, "Restore")).toHaveCount(0);
   await button(page, "Open").click();
   await expect(button(page, "Ignore")).toBeVisible();
 });
 
+test("workspace settings support keyboard navigation, validation and persistent renames", async ({
+  page,
+  isMobile,
+}) => {
+  if (isMobile) await button(page, "Open navigation").click();
+  const sidebar = page.getByRole("link", { name: /Account & MCP/ });
+  await expect(sidebar).toHaveAttribute("href", "/?section=Settings");
+  await sidebar.press("Enter");
+  await expect(page).toHaveURL("/?section=Settings");
+  await expect(page.getByRole("heading", { name: "Workspace settings" })).toBeFocused();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(account(page)).toHaveAttribute("aria-current", "page");
+  const input = page.getByLabel("Workspace name");
+  await expect(input).toHaveValue("My workspace");
+  await input.fill("   ");
+  await expect(button(page, "Save name")).toBeDisabled();
+  await input.fill("password: dummy");
+  await input.press("Enter");
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("Remove credentials");
+  const name = "Cloudberry".repeat(7);
+  await input.fill(` ${name} `);
+  await input.press("Enter");
+  await expect(page.getByText("Workspace name saved.")).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole("article")).toHaveCount(6);
+  await page.goForward();
+  await page.reload();
+  await expect(input).toHaveValue(name);
+  expect(await page.locator("body").evaluate((el) => el.scrollWidth <= innerWidth)).toBe(true);
+  if (isMobile) await button(page, "Open navigation").click();
+  await expect(sidebar).toContainText(name);
+  expect(await page.locator("aside").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+});
+
+test("a conflicting workspace rename keeps the draft and the newer saved name", async ({
+  page,
+}) => {
+  await account(page).click();
+  const input = page.getByLabel("Workspace name");
+  await input.fill("First draft");
+  const other = await page.context().newPage();
+  await other.goto("/?section=Settings");
+  await other.getByLabel("Workspace name").fill("Cloudberry");
+  await button(other, "Save name").click();
+  await expect(other.getByText("Workspace name saved.")).toBeVisible();
+  await other.close();
+  await button(page, "Save name").click();
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("workspace changed");
+  await expect(input).toHaveValue("First draft");
+  await page.reload();
+  await expect(input).toHaveValue("Cloudberry");
+});
+
 test("backup and restore require explicit replacement and validate files", async ({ page }) => {
-  await button(page, "Account").click();
+  await account(page).click();
+  const input = page.getByLabel("Workspace name");
+  await input.fill("Cloudberry");
+  await button(page, "Save name").click();
+  await expect(page.getByText("Workspace name saved.")).toBeVisible();
   const saved = page.waitForEvent("download");
   await button(page, "Back up").click();
   const backup = await saved;
+  await input.fill("Orchard");
+  await button(page, "Save name").click();
+  await expect(page.getByText("Workspace name saved.")).toBeVisible();
   await page.getByLabel("Backup file").setInputFiles({
     name: "empty.json",
     mimeType: "application/json",
     buffer: Buffer.from(JSON.stringify({ version: 1, sample: false, projects: [] })),
   });
   await button(page, "Replace workspace").click();
+  await expect(page).toHaveURL("/");
   await expect(page.getByRole("article")).toHaveCount(0);
-  await button(page, "Account").click();
+  await account(page).click();
+  await expect(input).toHaveValue("Orchard");
   const picker = page.getByLabel("Backup file");
   await picker.setInputFiles({
     name: "broken.json",
@@ -143,9 +205,11 @@ test("backup and restore require explicit replacement and validate files", async
   });
   await expect(page.getByText(/Choose a valid Kolek backup/)).toBeVisible();
   await picker.setInputFiles(await backup.path());
-  await expect(page.getByRole("article")).toHaveCount(0);
+  await expect(page.getByRole("dialog")).toContainText("name will change to Cloudberry");
   await button(page, "Replace workspace").click();
   await expect(page.getByRole("article")).toHaveCount(6);
+  await account(page).click();
+  await expect(input).toHaveValue("Cloudberry");
 });
 
 test("review agent evidence and reopen a completed suggestion", async ({ page, isMobile }) => {
