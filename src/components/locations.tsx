@@ -98,6 +98,10 @@ export function readLinks(form: FormData, old: LocationInfo[] | undefined, now: 
   if (!parsed.success) throw Error(parsed.error.issues[0]?.message);
   return inputs.length ? stampLinks(parsed.data, now, old) : undefined;
 }
+function isProduction(link: LocationInfo) {
+  return link.environment.toLowerCase() === "production";
+}
+
 export function Locations({
   items,
   compact = false,
@@ -106,16 +110,26 @@ export function Locations({
   compact?: boolean;
 }) {
   if (!items?.length) return null;
-  if (compact && items.length > 1)
+  if (compact && items.length > 1) {
+    const production = items.filter(isProduction);
+    const others = items.filter((link) => !isProduction(link));
     return (
-      <details className="env-summary condensed">
-        <summary>
-          <Link2 /> Links and environments <small>{items.length}</small>
-          <ChevronDown />
-        </summary>
-        <Locations items={items} />
-      </details>
+      <>
+        <Locations items={production} />
+        {others.length > 0 && (
+          <details className="env-summary condensed">
+            <summary>
+              <Link2 />
+              {production.length ? "More environments" : "Links and environments"}
+              <small>{others.length}</small>
+              <ChevronDown />
+            </summary>
+            <Locations items={others} />
+          </details>
+        )}
+      </>
     );
+  }
   return (
     <div className="locations">
       {items.map((l, i) => (
@@ -149,7 +163,7 @@ export function ProjectLinks({ p }: { p: Project }) {
   if (!groups.length) return null;
   const links = groups.flatMap((a) => a.links ?? []);
   const direct = links.filter((l, i) => l.url && links.findIndex((x) => x.url === l.url) === i);
-  const primary = direct.find((l) => l.environment.toLowerCase() === "production") ?? direct[0];
+  const primary = direct.find(isProduction) ?? direct[0];
   return (
     <div className="quick-links">
       {primary && (

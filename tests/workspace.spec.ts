@@ -275,6 +275,14 @@ test("project shortcuts, environment notes and customized agent prompts", async 
   await button(page, "Links for Canopy").click();
   await expect(modal).toContainText("Use the branch deployment.");
   await button(page, "Close dialog").click();
+  await page.goto("/?project=forest");
+  const production = page.getByRole("link", { name: "https://garden.example/" });
+  const preview = page.getByText("Use the branch deployment.");
+  await expect(production).toBeVisible();
+  await expect(preview).toBeHidden();
+  await page.getByText("More environments").press("Enter");
+  await expect(preview).toBeVisible();
+  await expect(production).toHaveCount(1);
   expect(await page.locator("body").evaluate((el) => el.scrollWidth <= innerWidth)).toBe(true);
 });
 test("grouped technology and suggestion views keep decisions per app", async ({ page }) => {
