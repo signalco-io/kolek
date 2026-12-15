@@ -22,9 +22,9 @@ export default function Privacy() {
       </p>
       <p>
         You can read public pages without an account. Anyone can register with a passkey. We store a
-        hashed credential identifier, public key, verification counter, workspace ID and temporary
-        sign-in records. Your device or passkey provider keeps the private key. We receive no
-        fingerprint or face scan. Sign-in requires no email address.
+        hashed credential identifier, passkey name, public key, verification counter, workspace ID
+        and temporary sign-in records. Your device or passkey provider keeps the private key. We
+        receive no fingerprint or face scan. Sign-in requires no email address.
       </p>
       <h2>Inside a workspace</h2>
       <p>
@@ -102,11 +102,14 @@ export default function Privacy() {
       <h2>How long we keep data</h2>
       <ul>
         <li>
-          Sign-in challenges expire after three minutes and sessions after eight hours. Tokens
-          created in Account expire after 90 days. Local OAuth access expires after one hour. You
-          can revoke either earlier. For local authorization, the server stores a one-time code hash
-          with the workspace, callback, requested permissions, resource and proof key challenge for
-          up to two minutes.
+          Passkey challenges expire after three minutes and sessions after eight hours. Device
+          linking requests expire after five minutes. We store hashes of the code and browser secret
+          and record which session approved the request. Removing a passkey revokes its access. We
+          retain its hashed identifier and verification record to prevent reuse. Tokens created in
+          Account expire after 90 days. Local OAuth access expires after one hour. You can revoke
+          either earlier. For local authorization, the server stores a one-time code hash with the
+          workspace, callback, requested permissions, resource and proof key challenge for up to two
+          minutes.
         </li>
         <li>
           Account records and the current inventory have no automatic inactivity expiry. Changes
@@ -130,7 +133,7 @@ export default function Privacy() {
         <strong>Account → Back up</strong>. To request access, correction, erasure, restriction or
         portability where applicable, or to close your account and remove its cloud backup, email{" "}
         <Email to="privacy" />. Describe your request. We may ask you to verify control of the
-        workspace. Never send an invitation code, passkey, token or full backup.
+        workspace. Never send a device code, invitation code, passkey, token or full backup.
       </p>
       <p>
         <strong>

@@ -1,16 +1,20 @@
-import {
-  type AuthenticationResponseJSON,
-  generateAuthenticationOptions,
-  generateRegistrationOptions,
-  type RegistrationResponseJSON,
-  verifyAuthenticationResponse,
-  verifyRegistrationResponse,
-} from "@simplewebauthn/server";
+import { generateAuthenticationOptions } from "@simplewebauthn/server";
 import { z } from "zod";
 import { catalog, inventoryVersion } from "../src/lib/catalog.ts";
 import { authorization } from "../src/lib/oauth.ts";
 import { invitations, issue, list, manage, revoke } from "./agents.ts";
 import { authorize } from "./oauth.ts";
+import {
+  authenticateCredential,
+  management,
+  managePasskeys,
+  membership,
+  pair,
+  pairing,
+  registerCredential,
+  registrationOptions,
+  response,
+} from "./passkeys.ts";
 import { digest, maxCatalogBytes, Problem, random, type Store } from "./store.ts";
 
 const json = (value: unknown, status = 200, cookie?: string) =>
@@ -35,6 +39,8 @@ const version = z
   .max(128)
   .refine((v) => v !== "*");
 const action = z.discriminatedUnion("op", [
+  ...management.options,
+  ...pairing.options,
   issue,
   list,
   revoke,
@@ -47,7 +53,7 @@ const action = z.discriminatedUnion("op", [
   }),
   z.object({
     op: z.literal("finish"),
-    response: z.object({ id: z.string().regex(/^[A-Za-z0-9_-]{1,2048}$/) }).passthrough(),
+    response,
   }),
   z.object({ op: z.literal("read") }),
   z.object({ op: z.literal("logout") }),
@@ -79,13 +85,32 @@ function checkInvite(policy: string | undefined, hash: unknown) {
   throw inviteError();
 }
 
-async function verified<T>(work: () => Promise<T>) {
+async function signIn(store: Store, workspace: string, credential: string) {
+  const token = random();
+  await store.create({
+    id: "session",
+    ownerId: digest(token),
+    workspace,
+    credential,
+    ttl,
+    expires: Date.now() + ttl * 1000,
+  });
+  return json({ ok: true }, 200, cookie(token, ttl));
+}
+
+async function activeSession(store: Store, secretHash: string) {
+  const session = await store.read(secretHash, "session");
+  if (!session || typeof session.workspace !== "string" || !(Number(session.expires) > Date.now()))
+    return;
   try {
-    return await work();
-  } catch {
-    throw unauthorized();
+    await membership(store, session.workspace, session.credential);
+    return { ...session, workspace: session.workspace, expires: Number(session.expires) };
+  } catch (error) {
+    if (error instanceof Problem && error.status === 403) return;
+    throw error;
   }
 }
+
 export async function cloud(
   request: Request,
   origin: string | undefined,
@@ -115,6 +140,15 @@ export async function cloud(
       .find((c) => c.startsWith(`${cookieName}=`))
       ?.slice(cookieName.length + 1);
     const rpID = new URL(origin).hostname;
+    if (cmd.op === "request_link" || cmd.op === "begin_link" || cmd.op === "finish_link") {
+      if (secret && /^[-_A-Za-z0-9]{43}$/.test(secret)) {
+        if (await activeSession(store, digest(secret)))
+          throw new Problem(403, "Sign out before linking this browser.");
+      }
+      const result = await pair(store, origin, cmd);
+      if ("workspace" in result) return await signIn(store, result.workspace, result.key);
+      return json(result);
+    }
     if (cmd.op === "begin") {
       const invitation =
         cmd.mode === "register"
@@ -124,12 +158,7 @@ export async function cloud(
       const token = random();
       const options =
         cmd.mode === "register"
-          ? await generateRegistrationOptions({
-              rpName: "Kolek",
-              rpID,
-              userName: `Workspace ${random().slice(0, 8)}`,
-              authenticatorSelection: { residentKey: "required", userVerification: "required" },
-            })
+          ? await registrationOptions(rpID)
           : await generateAuthenticationOptions({ rpID, userVerification: "required" });
       await store.create({
         id: "challenge",
@@ -154,23 +183,15 @@ export async function cloud(
         throw unauthorized();
       await store.remove(challenge);
       const ownerId = digest(cmd.response.id);
-      let workspace = ownerId;
-      const expected = {
-        expectedChallenge: challenge.challenge,
-        expectedOrigin: origin,
-        expectedRPID: rpID,
-        requireUserVerification: true,
-      };
       if (challenge.mode === "register") {
         const invitation = checkInvite(enrollment, challenge.inviteHash);
-        const result = await verified(() =>
-          verifyRegistrationResponse({
-            ...expected,
-            response: cmd.response as unknown as RegistrationResponseJSON,
-          }),
-        );
-        if (!result.verified || result.registrationInfo.credential.id !== cmd.response.id)
+        const credential = await registerCredential(
+          origin,
+          challenge.challenge,
+          cmd.response,
+        ).catch(() => {
           throw unauthorized();
+        });
         // Claim once after successful verification, even with concurrent challenges.
         if (invitation) {
           const remaining = Math.ceil((invitation.expires - Date.now()) / 1000);
@@ -186,72 +207,46 @@ export async function cloud(
             throw error;
           }
         }
-        workspace = invitation?.workspace ?? ownerId;
-        const { credential } = result.registrationInfo;
-        await store.create({
-          id: "key",
-          ownerId,
-          workspace,
-          publicKey: Buffer.from(credential.publicKey).toString("base64url"),
-          counter: credential.counter,
-        });
-      } else if (challenge.mode === "login") {
-        const auth = await store.read(ownerId, "key");
-        if (!auth || typeof auth.publicKey !== "string" || typeof auth.counter !== "number")
-          throw unauthorized();
-        const credential = {
-          id: cmd.response.id,
-          publicKey: new Uint8Array(Buffer.from(auth.publicKey, "base64url")),
-          counter: auth.counter,
-        };
-        const result = await verified(() =>
-          verifyAuthenticationResponse({
-            ...expected,
-            credential,
-            response: cmd.response as unknown as AuthenticationResponseJSON,
-          }),
-        );
-        if (!result.verified) throw unauthorized();
-        workspace = typeof auth.workspace === "string" ? auth.workspace : ownerId;
-        await store.replace(
-          {
-            id: "key",
-            workspace,
-            ownerId,
-            publicKey: auth.publicKey,
-            counter: result.authenticationInfo.newCounter,
-          },
-          auth._etag,
-        );
-      } else throw unauthorized();
-      const token = random();
-      await store.create({
-        id: "session",
-        ownerId: digest(token),
-        workspace,
-        ttl,
-        expires: Date.now() + ttl * 1000,
+        const workspace = invitation?.workspace ?? ownerId;
+        await store.create({ ...credential, workspace });
+        return await signIn(store, workspace, ownerId);
+      }
+      if (challenge.mode !== "login") throw unauthorized();
+      const workspace = await authenticateCredential(
+        store,
+        origin,
+        challenge.challenge,
+        cmd.response,
+      ).catch((error) => {
+        if (error instanceof Problem && error.status === 403) throw unauthorized();
+        throw error;
       });
-      return json({ ok: true }, 200, cookie(token, ttl));
+      return await signIn(store, workspace, ownerId);
     }
-    const session = await store.read(key, "session");
     if (cmd.op === "logout") {
+      const session = await store.read(key, "session");
       const expected = request.headers.get("x-kolek-session");
       if (expected && expected !== digest(`tab/${key}`)) throw unauthorized();
       if (session) await store.remove(session);
       return json({ ok: true }, 200, cookie("", 0));
     }
-    if (
-      !session ||
-      typeof session.workspace !== "string" ||
-      !(Number(session.expires) > Date.now())
-    )
-      throw unauthorized();
+    const session = await activeSession(store, key);
+    if (!session) throw unauthorized();
     // A cookie is shared by tabs. Never apply a stale tab's edits to another session.
     const sessionId = digest(`tab/${key}`);
     const expectedSession = request.headers.get("x-kolek-session");
     if (expectedSession && expectedSession !== sessionId) throw unauthorized();
     const ownerId = session.workspace;
+    if (
+      cmd.op === "passkeys" ||
+      cmd.op === "begin_change" ||
+      cmd.op === "verify_change" ||
+      cmd.op === "finish_add" ||
+      cmd.op === "rename_passkey"
+    ) {
+      if (expectedSession !== sessionId) throw unauthorized();
+      return json(await managePasskeys(store, origin, session, cmd));
+    }
     if (cmd.op === "authorization_session") {
       const current = await store.read(ownerId, "catalog");
       const workspace = z.object({ workspaceName: z.string().optional() }).safeParse(current?.data);

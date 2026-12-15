@@ -1,18 +1,13 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { authenticate } from "../server/agents.ts";
 import { cloud } from "../server/cloud.ts";
 import { digest, random } from "../server/store.ts";
 import { sample } from "../src/lib/sample.ts";
 import { memory } from "./memory.ts";
 
-test("register a virtual passkey, save automatically, back up, sign out, sign in and recover", async ({
-  page,
-}) => {
-  test.skip(
-    process.env.NEXT_PUBLIC_KOLEK_CLOUD !== "enabled",
-    "Build and test with the cloud interface enabled",
-  );
-  const { store, blobs, docs } = memory();
+const origin = "https://kolek.test";
+
+async function device(page: Page, store: ReturnType<typeof memory>["store"], policy: () => string) {
   const session = await page.context().newCDPSession(page);
   await session.send("WebAuthn.enable");
   await session.send("WebAuthn.addVirtualAuthenticator", {
@@ -25,20 +20,6 @@ test("register a virtual passkey, save automatically, back up, sign out, sign in
       automaticPresenceSimulation: true,
     },
   });
-  const invite = random();
-  const seed = `klk_seed_${random()}`;
-  const preload = test.info().project.name === "desktop";
-  let enrollment = `${Date.now() + 60000}.${digest(invite)}${preload ? `.${digest(seed)}` : ""}`;
-  if (preload) {
-    const { owner } = await authenticate(store, seed, enrollment);
-    await store.create({
-      ownerId: owner,
-      id: "catalog",
-      data: { ...sample, sample: false },
-      updatedAt: new Date().toISOString(),
-    });
-  }
-  const origin = "https://kolek.test";
   await page.route("https://kolek.test/**", async (route) => {
     const req = route.request();
     const path = new URL(req.url()).pathname;
@@ -55,7 +36,7 @@ test("register a virtual passkey, save automatically, back up, sign out, sign in
       }),
       origin,
       () => store,
-      enrollment,
+      policy(),
     );
     await route.fulfill({
       status: response.status,
@@ -63,6 +44,30 @@ test("register a virtual passkey, save automatically, back up, sign out, sign in
       body: await response.text(),
     });
   });
+}
+
+test("register a virtual passkey, save automatically, back up, sign out, sign in and recover", async ({
+  page,
+}) => {
+  test.skip(
+    process.env.NEXT_PUBLIC_KOLEK_CLOUD !== "enabled",
+    "Build and test with the cloud interface enabled",
+  );
+  const { store, blobs, docs } = memory();
+  const invite = random();
+  const seed = `klk_seed_${random()}`;
+  const preload = test.info().project.name === "desktop";
+  let enrollment = `${Date.now() + 60000}.${digest(invite)}${preload ? `.${digest(seed)}` : ""}`;
+  if (preload) {
+    const { owner } = await authenticate(store, seed, enrollment);
+    await store.create({
+      ownerId: owner,
+      id: "catalog",
+      data: { ...sample, sample: false },
+      updatedAt: new Date().toISOString(),
+    });
+  }
+  await device(page, store, () => enrollment);
   await page.goto(origin);
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   const account = page.getByRole("link", { name: "Account", exact: true });
@@ -132,4 +137,92 @@ test("register a virtual passkey, save automatically, back up, sign out, sign in
   await expect(page.getByLabel("Workspace name")).toHaveValue("My workspace");
   await button("Load backup").click();
   await expect(page.getByText("No cloud backup exists yet.")).toBeVisible();
+});
+
+test("approve a second browser, share a workspace, revoke its access and add a local passkey", async ({
+  browser,
+  page,
+}) => {
+  test.skip(
+    process.env.NEXT_PUBLIC_KOLEK_CLOUD !== "enabled",
+    "Build and test with the cloud interface enabled",
+  );
+  const { store, docs } = memory();
+  const invite = random();
+  const preloaded = test.info().project.name === "desktop";
+  let enrollment = preloaded ? `${Date.now() + 60000}.${digest(invite)}.-` : "enabled";
+  const other = await browser.newPage({ viewport: page.viewportSize() });
+  try {
+    await device(page, store, () => enrollment);
+    await device(other, store, () => enrollment);
+    const button = (p: Page, name: string) => p.getByRole("button", { name, exact: true });
+    const account = (p: Page) => p.getByRole("link", { name: "Account", exact: true });
+    await page.goto(`${origin}/?access=register`);
+    if (preloaded) await page.getByLabel("Invitation code").fill(invite);
+    await button(page, "Create passkey").click();
+    await account(page).click();
+    await page.getByLabel("Workspace name").fill("Orchard");
+    await button(page, "Save name").click();
+    await expect(page.getByText("Workspace name saved.")).toBeVisible();
+    // Simulate a passkey session created before credentials were recorded on sessions.
+    const legacy = [...docs.values()].find((d) => d.id === "session");
+    if (!legacy) throw Error("Session missing");
+    delete legacy.credential;
+    await button(page, "Manage passkeys").click();
+    await button(page, "Rename Original passkey").click();
+    await page.getByLabel("Passkey name").fill("Mac");
+    await button(page, "Save passkey name").click();
+    await expect(button(page, "Remove Mac")).toHaveCount(0);
+    enrollment = "";
+    await other.goto(origin);
+    await other.getByRole("link", { name: "Link this device" }).click();
+    await button(other, "Show device code").click();
+    const code = (await other.getByLabel("Device code").textContent()) ?? "";
+    expect(code).toMatch(/^[A-F0-9]{4}(-[A-F0-9]{4}){2}$/);
+    await button(other, "Save passkey and sign in").click();
+    await expect(other.getByRole("main").getByRole("alert")).toContainText("Approve this code");
+    await button(page, "Link a device").click();
+    await page.getByLabel("Device code").fill(code.toLowerCase());
+    await page.getByLabel("Passkey name").fill("Linux");
+    await button(page, "Approve device").click();
+    await expect(page.getByText(/Approved\. Keep this session/)).toBeVisible();
+    expect(JSON.stringify([...docs.values()])).not.toContain(code.replaceAll("-", ""));
+    await button(other, "Save passkey and sign in").click();
+    await account(other).click();
+    await expect(other.getByLabel("Workspace name")).toHaveValue("Orchard");
+    await button(other, "Manage passkeys").click();
+    await expect(button(other, "Remove Mac")).toBeVisible();
+    await expect(button(other, "Remove Linux")).toHaveCount(0);
+    await button(other, "Sign out").click();
+    await button(other, "Sign in with passkey").click();
+    await account(other).click();
+    await expect(other.getByLabel("Workspace name")).toHaveValue("Orchard");
+    await other.getByLabel("Workspace name").fill("Orchard in bloom");
+    await button(other, "Save name").click();
+    await expect(other.getByText("Workspace name saved.")).toBeVisible();
+    await page.reload();
+    await expect(page.getByLabel("Workspace name")).toHaveValue("Orchard in bloom");
+    await button(page, "Manage passkeys").click();
+    await button(page, "Refresh passkeys").click();
+    await button(page, "Remove Linux").click();
+    await button(page, "Confirm removal").click();
+    await expect(page.getByText(/Passkey removed/)).toBeVisible();
+    await other.reload();
+    await button(other, "Sign in with passkey").click();
+    await expect(other.getByRole("main").getByRole("alert")).toBeVisible();
+    await button(page, "Add passkey").click();
+    await page.getByLabel("Passkey name").fill("Spare");
+    await button(page, "Verify passkey").click();
+    await button(page, "Save new passkey").click();
+    await expect(button(page, "Remove Spare")).toBeVisible();
+    await expect(button(page, "Remove Mac")).toHaveCount(0);
+    expect(
+      [...docs.values()].filter(
+        (d) => d.id === "device-link" || d.id === "verify-change" || d.id === "add-passkey",
+      ),
+    ).toHaveLength(0);
+    expect(await page.evaluate(() => document.body.scrollWidth <= innerWidth)).toBe(true);
+  } finally {
+    await other.close();
+  }
 });

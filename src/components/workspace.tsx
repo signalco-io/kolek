@@ -5,6 +5,7 @@ import type { Remote, RequestCloud } from "../lib/session";
 import { CloudWorkspace } from "./cloud";
 import { Dialog } from "./dialog";
 import { visit } from "./navigation";
+import { Passkeys } from "./passkeys";
 
 export const defaultWorkspaceName = "My workspace";
 
@@ -142,6 +143,7 @@ export function Workspace({
           }}
         />
       </section>
+      {remote.sessionId && <Passkeys request={request} />}
       <section>
         <h2>AI context</h2>
         <p>

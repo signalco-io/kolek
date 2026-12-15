@@ -151,3 +151,13 @@
   text-decoration: underline;
   text-underline-offset: 2px;
 }
+
+.device-code {
+  background: var(--side);
+  border-radius: 10px;
+  padding: 14px 6px;
+  font: 600 clamp(17px, 5vw, 23px) monospace;
+  text-align: center;
+  letter-spacing: 0.04em;
+  user-select: all;
+}
