@@ -1,5 +1,6 @@
 import { ArrowLeft, Download } from "lucide-react";
 import type { Metadata } from "next";
+import { Appearance } from "../../components/appearance";
 import { Feedback } from "../../components/feedback";
 import { Logo, Scenery } from "../../components/identity";
 import { covers } from "../../lib/catalog";
@@ -20,6 +21,7 @@ export default function Brand() {
       <div className="spread">
         <Logo />
         <div className="inline">
+          <Appearance />
           <Feedback />
           <a className="button" href="/">
             <ArrowLeft />
@@ -70,7 +72,8 @@ export default function Brand() {
         </div>
         <p>
           Use Ember for the mark and small accents. Keep text and controls high contrast. Always
-          pair status colors with a label.
+          pair status colors with a label. Follow the system theme by default. In dark mode use
+          charcoal surfaces and light text with the same Ember accent.
         </p>
       </section>
       <section>

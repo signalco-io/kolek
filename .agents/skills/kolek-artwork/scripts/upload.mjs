@@ -3,7 +3,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { favicon, id, screenshot } from "../../../../src/lib/catalog.ts";
 
-const [projectId, version, icon, cover] = process.argv.slice(2);
+const [projectId, version, icon, cover, appId] = process.argv.slice(2);
 const token = process.env.KOLEK_MCP_TOKEN;
 const endpoint = new URL(process.env.KOLEK_MCP_URL);
 if (
@@ -21,6 +21,7 @@ if (
   !version ||
   !icon ||
   !cover ||
+  (appId !== undefined && (!id.safeParse(appId).success || cover !== "-" || icon === "-")) ||
   (icon === "-" && cover === "-")
 )
   throw new Error(
@@ -35,6 +36,7 @@ async function asset(path, schema) {
 }
 const args = {
   projectId,
+  ...(appId ? { appId } : {}),
   version,
   favicon: await asset(icon, favicon),
   screenshot: await asset(cover, screenshot),
@@ -47,9 +49,16 @@ try {
       fetch: (input, init) => fetch(input, { ...init, redirect: "error" }),
     }),
   );
-  const result = await client.callTool({ name: "set_project_artwork", arguments: args });
+  const result = await client.callTool({
+    name: appId ? "set_app_favicon" : "set_project_artwork",
+    arguments: args,
+  });
   if (result.isError) throw new Error();
-  console.log("Saved artwork. Check get_project and review the card in Kolek.");
+  console.log(
+    appId
+      ? "Saved the app icon. Check get_app and review Apps."
+      : "Saved artwork. Check get_project and review the card in Kolek.",
+  );
 } catch {
   console.error(
     "Could not confirm the save. Check the endpoint, scope and latest project version before retrying.",

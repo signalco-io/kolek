@@ -12,7 +12,7 @@ Build with `NEXT_PUBLIC_KOLEK_CLOUD=enabled` to remove the standalone read-only 
 
 | Component | Responsibility |
 | --- | --- |
-| Browser | Renders signed-in data in memory and saves changes to the server. No local catalog. |
+| Browser | Renders signed-in data in memory and saves changes to the server. Only an optional appearance preference is kept in local storage. |
 | Vercel function | Same-origin JSON requests, passkey verification, session checks, validation and storage calls. |
 | Cosmos DB for NoSQL | One current catalog per workspace with conditional writes. Public passkey material, short-lived challenges and session records have separate document IDs. |
 | Blob Storage | One explicitly saved backup per workspace, held privately in Standard LRS storage. Restoring asks before replacing the signed-in workspace. |
@@ -28,13 +28,21 @@ The server uses [Vercel OIDC](https://vercel.com/docs/oidc/azure) and a producti
 - Each new discoverable passkey creates an independent personal workspace. The server verifies origin, relying party and user verification. Challenges expire in three minutes and are consumed once. An eight-hour HTTP-only secure session cookie is separate from project data. Sign out after use.
 - The browser reads the catalog after sign-in and on reload. Returning focus to the window also refreshes it when no editor is open. Each change includes the last workspace version. If another tab, device or agent has written since that read, copy any unsaved text, reload and reconcile the change. There is no automatic conflict merge.
 - Links use query parameters on the static root. Project, app and entry IDs are visible in browser history. The server requires the matching account for access. Never put secrets in links.
-- Keep cloud requests under 1 MiB. The user-managed Blob backup preserves pins, artwork and suggestion decisions. Azure soft delete and continuous restore use seven-day retention. Treat backup files as private. Never store secrets.
+- Keep the compact catalog under 3.5 MiB. The browser shows its size in Account. MCP request bodies have a separate 1 MiB limit. Split large scans into reviewed batches by manifest path. The user-managed Blob backup preserves pins, artwork and suggestion decisions. Azure soft delete and continuous restore use seven-day retention. Treat backup files as private. Never store secrets.
 - Passkeys are tied to the host. A domain change or lost passkey may require a new workspace. Keep a local backup. No email recovery, account linking or public directory exists.
 - Registration is closed by default. Operators can [issue a single-use invitation](../infra/README.md#create-a-private-workspace) without opening public enrollment. Review enrollment, request limits, recovery and data deletion policy before opening registration to a wider audience.
 
+## Inventory persistence
+
+The live MCP tools and browser use the same validated catalog. A workspace read is a Cosmos point read. A write compares the last ETag, validates the complete result and replaces that single item. A stale browser must reload before saving when the inventory contract changes. Unmentioned manifest paths keep their evidence. Scans store at most 12 summaries per repository and one current copy of each manifest.
+
+Catalogs of at least 384 KiB are stored as gzip-compressed JSON in a base64 field. The encoded payload must fit within 1,900 KiB. Thumbnails can exhaust this budget before the uncompressed limit. A rejected update leaves the last save intact. Smaller and older plain JSON records are still readable. Blob and file backups contain the uncompressed catalog. They include private source identifiers, notes and decisions. Agent context exports use a separate schema and omit artwork and closed suggestions.
+
+No GitHub credentials, CI service, dependency registry mirror or queue are required for scans. An authorized client reads its own checkout and sends reviewed technical evidence over MCP. The server never executes project scripts or retrieves the URLs in a workspace.
+
 ## Rollback
 
-Return Vercel to a previously verified deployment without destroying the Pulumi stack. Choose a version that preserves any new catalog fields. Verify the home page and brand guide, a disposable workspace edit and the expected unauthenticated API response. Never restore cloud data as a side effect of a code rollback.
+Return Vercel to a previously verified deployment without destroying the Pulumi stack. Choose a version that preserves the current catalog fields and supports its storage encoding. An older build that only understands uncompressed records cannot read a compressed workspace. Verify the home page and brand guide, a disposable workspace edit and the expected unauthenticated API response. Never restore cloud data as a side effect of a code rollback.
 
 ## Feedback
 

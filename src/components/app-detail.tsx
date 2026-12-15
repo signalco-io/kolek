@@ -6,13 +6,19 @@ import {
   appContext,
   appSuggestions,
   isOpen,
+  manifestsFor,
   type Observation,
+  observations,
   type Project,
 } from "../lib/catalog";
+import { stamp } from "./date";
 import { Emblem } from "./identity";
+import { Locations } from "./locations";
 import { appUrl, projectUrl, Route } from "./navigation";
+import { Packages, SourceLink } from "./repositories";
+import { Services } from "./services";
 import { Technology } from "./technology";
-import { type Actions, Knowledge, Suggestions, stamp } from "./views";
+import { type Actions, Knowledge, Suggestions } from "./views";
 
 function Findings({ items }: { items: Observation[] }) {
   return (
@@ -49,13 +55,21 @@ export function AppDetail({
     app.stack.map((tool, index) => ({ tool, index })),
     ({ tool }) => tool.category || "Other",
   );
-  const open = appSuggestions(project, app).filter(isOpen).length;
+  const open = appSuggestions(project, app, actions.rules).filter(isOpen).length;
+  const packages = manifestsFor(project, app.id).reduce(
+    (sum, x) => sum + x.manifest.dependencies.length,
+    0,
+  );
   const entries = project.entries.filter((e) => e.appId === app.id);
   async function copy() {
     try {
       await navigator.clipboard.writeText(
         JSON.stringify(
-          { projectId: project.id, project: project.name, app: appContext(project, app) },
+          {
+            projectId: project.id,
+            project: project.name,
+            app: appContext(project, app, actions.rules),
+          },
           null,
           2,
         ),
@@ -73,7 +87,12 @@ export function AppDetail({
         {project.name}
       </Route>
       <div className="spread app-heading">
-        <h1>{app.name}</h1>
+        <h1 className="inline">
+          {(app.favicon || project.favicon) && (
+            <Emblem cover={project.cover} favicon={app.favicon ?? project.favicon} />
+          )}
+          {app.name}
+        </h1>
         <div className="inline">
           <button
             type="button"
@@ -93,21 +112,27 @@ export function AppDetail({
         {app.types?.map((type) => (
           <span key={type}>{type}</span>
         ))}
+        {app.lifecycle && <span>{app.lifecycle}</span>}
         <small>Updated {stamp(app.updatedAt)}</small>
       </div>
+      <SourceLink project={project} app={app} />
       <div className="app-tabs">
-        {(["Stack", "Knowledge", "Suggestions"] as const).map((label, i) => (
+        {(["Stack", "Packages", "Knowledge", "Suggestions"] as const).map((label, i) => (
           <Route
             key={label}
             href={i ? `${url}&tab=${label}` : url}
             aria-current={tab === label ? "page" : undefined}
           >
             {label}
-            <span>{[app.stack.length, entries.length, open][i]}</span>
+            <span>
+              {[app.stack.length, packages, entries.length + observations(app).length, open][i]}
+            </span>
           </Route>
         ))}
       </div>
-      {tab === "Suggestions" ? (
+      {tab === "Packages" ? (
+        <Packages projects={[project]} appId={app.id} />
+      ) : tab === "Suggestions" ? (
         <Suggestions projects={[project]} appId={app.id} actions={actions} />
       ) : tab === "Knowledge" ? (
         <>
@@ -122,14 +147,23 @@ export function AppDetail({
               New entry
             </button>
           </div>
-          <Knowledge projects={[{ ...project, entries }]} detail />
+          <Knowledge projects={[{ ...project, entries }]} appId={app.id} detail />
         </>
       ) : (
         <>
+          <Locations items={app.links} compact />
           {!!app.knowledge?.length && (
-            <div className="app-findings">
+            <details
+              className="app-findings condensed"
+              open={app.knowledge.length <= 2}
+              key={app.id}
+            >
+              <summary>
+                App findings <small>{app.knowledge.length}</small>
+                <ChevronDown />
+              </summary>
               <Findings items={app.knowledge} />
-            </div>
+            </details>
           )}
           {Array.from(groups, ([group, items]) => (
             <section className="stack-group" key={group}>
@@ -172,6 +206,7 @@ export function AppDetail({
               </div>
             </section>
           ))}
+          <Services projects={[project]} appId={app.id} actions={actions} detail />
           {!app.stack.length && (
             <p className="empty">Edit this app to add technologies and versions.</p>
           )}

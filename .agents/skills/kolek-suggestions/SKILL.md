@@ -1,7 +1,7 @@
 ---
 
 name: kolek-suggestions
-description: Validate, implement and verify an open Kolek suggestion for a particular app, then record completion through MCP. Use for suggested work or a requested closeout, not inventory scans.
+description: Discover or propose a reusable suggestion, or validate, implement and verify an open Kolek suggestion for a particular app, then record completion through MCP. Use for suggested work or a requested closeout, not inventory scans.
 ---
 
 # Work a suggestion
@@ -13,3 +13,7 @@ Check the actual revision, dependency versions, applicable code and intended out
 Leave the suggestion open if it is inapplicable, blocked, only planned, partially implemented or lacks verification. Explain why. A user can ignore it. If the work was already complete, independently verify it against the requested target before recording completion.
 
 When the requested scope is complete and verified, re-read the app. Ensure the key is still open, the app still matches and the evidence is current. Use the write-scoped `complete_suggestion` tool with the exact projectId, appId, key and latest version. Supply a short factual summary and verification including which checks passed and where. Omit secrets, raw logs and sensitive paths. On a conflict, reassess instead of replaying the write. Read back the app to confirm the key left open suggestions. A person can review the evidence and reopen it in Suggestions → Completed.
+
+## Propose a rule
+
+Use `list_technologies` and `list_suggestions` to investigate an opportunity. Use `list_apps` with `suggestionId` for open targets. For a requested new suggestion, verify the upstream change, affected versions, current code and platform. Use `preview_suggestion` with a title, body, technology, semver range and optional second required technology and source. For registry advisories, use `list_packages` with the ecosystem and exact package name. Verify each file, alias, scope and revision, including shared build tools. Pass the ecosystem and registry name as the rule’s `ecosystem` and `technology`. Use `exactVersion` for non-semver lookups. Confirm deployments independently. Refresh stale evidence first or document the uncertainty. Inspect affected apps and exclusions. If a preview returns an existing ID, reuse it and respect prior decisions. Specify a narrow range. Unknown versions match only the explicit wildcard. If the proposed scope is authorized, call `create_suggestion` with the same rule and latest workspace version. This creates a persistent workspace rule for current and future matches. Read back its open targets, distinguish zero matches from an error and leave individual decisions alone. A proposal does not authorize upgrading an app.

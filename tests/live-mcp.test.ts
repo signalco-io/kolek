@@ -42,7 +42,14 @@ test("HTTP discovery, revocation, expiry and isolation", async (t) => {
   assert.deepEqual((await client.listTools()).tools.map((t) => t.name).sort(), [
     "get_app",
     "get_project",
+    "list_apps",
+    "list_knowledge",
+    "list_packages",
     "list_projects",
+    "list_repositories",
+    "list_services",
+    "list_suggestions",
+    "list_technologies",
   ]);
   await call("create_project", { name: "Not allowed", version: "empty", description: "" }, true);
   assert.equal(await store.read(owner, "catalog"), undefined);
@@ -81,7 +88,7 @@ test("versioned edits through the SDK preserve ignored decisions and reject inva
   const token = await issue("write");
   const { client, call } = await connect(token);
   t.after(() => client.close());
-  assert.equal((await client.listTools()).tools.length, 12);
+  assert.equal((await client.listTools()).tools.length, 25);
   const get = () => call("get_project", { projectId: p.id });
   const initial = await get();
   assert.equal(
@@ -294,4 +301,394 @@ test("app readings isolate decisions, preserve observations and validate evidenc
   assert.equal(app.stack[0].version, "16.5.2");
   assert.deepEqual(app.suggestions, []);
   assert.deepEqual((await call("get_app", { ...ids, appId: b.id })).app, sibling.app);
+});
+test("filtered discovery, version ranges and scoped reusable suggestions", async (t) => {
+  const { store, owner, connect, issue } = fixture();
+  const data = structuredClone(sample);
+  const [p, q] = data.projects;
+  const stack = (version: string, host = true) => [
+    { name: "Node.js", version },
+    ...(host ? [{ name: "Vercel", version: "" }] : []),
+  ];
+  const [a, b, c, d] = p.apps;
+  a.stack = stack("22.x");
+  b.stack = stack("26.x");
+  c.stack = stack("22.1.0", false);
+  d.stack = stack("");
+  q.apps[0].stack = stack("22.3.0");
+  a.types = ["Web app"];
+  await store.create({ ownerId: owner, id: "catalog", data });
+  const { client, call } = await connect(await issue("write"));
+  t.after(() => client.close());
+  const rule = {
+    title: "Review Node deployment",
+    technology: "Node.js",
+    range: "<24",
+    requires: "Vercel",
+    body: "Test the runtime upgrade.",
+    source: "Runtime guide",
+  };
+  const preview = await call("preview_suggestion", { rule });
+  assert.equal(preview.total, 2);
+  const { version } = await call("list_projects", { compact: true });
+  assert.equal(preview.version, version);
+  await call("create_suggestion", { version, rule: { ...rule, range: "not-semver" } }, true);
+  await call("create_suggestion", { version, rule: { ...rule, body: "token=private" } }, true);
+  const created = await call("create_suggestion", { version, rule });
+  await call("create_suggestion", { version: created.version, rule }, true);
+  const suggestionId = created.suggestionId;
+  const filtered = await call("list_projects", {
+    technology: "node.js",
+    range: "<24",
+    compact: true,
+  });
+  assert.equal(filtered.total, 2);
+  assert.equal(filtered.projects[0].appCount, 2);
+  assert(!filtered.projects[0].apps);
+  const byRule = await call("list_suggestions", { suggestionId });
+  assert.equal(byRule.suggestions[0].appCount, 2);
+  assert.equal(byRule.suggestions[0].projectCount, 2);
+  const apps = await call("list_apps", { suggestionId, limit: 1 });
+  assert.equal(apps.total, 2);
+  assert.equal(apps.nextOffset, 1);
+  assert.equal(apps.apps[0].id, a.id);
+  assert.equal(apps.apps[0].matched[0].version, "22.x");
+  assert(!("stack" in apps.apps[0]));
+  const withStack = await call("list_apps", {
+    technology: "node.js",
+    appId: a.id,
+    includeStack: true,
+  });
+  assert.deepEqual(
+    withStack.apps[0].stack,
+    a.stack.map(({ name, version, category }) =>
+      category ? { name, version, category } : { name, version },
+    ),
+  );
+  assert.equal((await call("list_apps", { suggestionId, offset: 1 })).apps[0].id, q.apps[0].id);
+  const tech = await call("list_technologies", { projectId: p.id, technology: "node.js" });
+  assert.equal(tech.total, 1);
+  assert.equal(tech.technologies[0].versions.length, 4);
+  assert.equal((await call("list_apps", { type: "web app", projectId: p.id })).total, 1);
+  const completed = await call("complete_suggestion", {
+    projectId: p.id,
+    appId: a.id,
+    key: apps.apps[0].key,
+    summary: "Checked",
+    verification: "Built the app",
+    version: created.version,
+  });
+  assert.equal((await call("list_apps", { projectId: p.id, suggestionId })).total, 0);
+  const updated = await call("update_app", {
+    projectId: p.id,
+    appId: b.id,
+    stack: stack("22.x"),
+    version: completed.version,
+  });
+  assert.equal((await call("list_apps", { projectId: p.id, suggestionId })).apps[0].id, b.id);
+  const record = await store.read(owner, "catalog");
+  assert(record);
+  const saved = record.data as typeof data;
+  saved.projects[0].ignored.push(`${b.id}/${suggestionId}`);
+  await store.replace({ ...record, data: saved }, updated.version);
+  const read = await connect(await issue("read"));
+  t.after(() => read.client.close());
+  assert.equal((await read.call("list_suggestions", { projectId: p.id, suggestionId })).total, 0);
+  assert.equal((await read.call("list_apps", { suggestionId })).total, 1);
+  const again = await call("preview_suggestion", { rule });
+  assert.equal(again.total, 1);
+  assert.equal(again.existingId, suggestionId);
+  assert.equal(again.apps[0].appId, q.apps[0].id);
+  assert(!JSON.stringify(await read.call("get_project", { projectId: p.id })).includes(rule.title));
+});
+test("links are validated and app images stay out of agent data", async (t) => {
+  const { connect, issue, owner, store } = fixture();
+  const { client, call } = await connect(await issue("write"));
+  t.after(() => client.close());
+  const links = [
+    { environment: "Production", url: "https://site.test" },
+    { environment: "Preview", notes: "Use the link on the pull request." },
+  ];
+  const p = await call("create_project", {
+    version: "empty",
+    name: "Sample",
+    description: "",
+    links,
+    apps: [{ name: "Website", stack: [], links }],
+  });
+  const { apps } = await call("list_apps", { includeLinks: true });
+  const { projects } = await call("list_projects", { includeLinks: true, compact: true });
+  assert.deepEqual(projects[0].links, apps[0].projectLinks);
+  assert.equal(apps[0].links[1].notes, links[1].notes);
+  assert.equal(apps[0].projectLinks[0].url, links[0].url);
+  const args = { projectId: p.projectId, appId: apps[0].id, version: p.version };
+  for (const url of [
+    "https://foo.test?sig=private",
+    "http://example.test",
+    "javascript:alert(1)",
+    "https://u:pw@example.test",
+    "https://example.test/#secret",
+    "file:///tmp/test",
+  ]) {
+    await call("update_app", { ...args, links: [{ environment: "Local", url }] }, true);
+  }
+  const { default: sharp } = await import("sharp");
+  const icon = (
+    await sharp({ create: { width: 32, height: 32, channels: 4, background: "#dd6666" } })
+      .webp()
+      .toBuffer()
+  ).toString("base64");
+  await call("set_app_favicon", { ...args, favicon: "https://site.test/image" }, true);
+  const written = await call("set_app_favicon", { ...args, favicon: icon });
+  const edit = await call("update_app", {
+    ...args,
+    version: written.version,
+    links: [...links, { environment: "Local", url: "http://localhost:3000" }],
+  });
+  const get = async () => call("get_app", { projectId: args.projectId, appId: args.appId });
+  const app = (await get()).app;
+  assert.equal(app.hasFavicon, true);
+  assert.equal(app.links[0].updatedAt, p.updatedAt);
+  assert.equal(app.links[2].updatedAt, edit.updatedAt);
+  assert(!JSON.stringify(app).includes(icon));
+  assert(!JSON.stringify(await call("get_project", { projectId: p.projectId })).includes(icon));
+  const stored = await store.read(owner, "catalog");
+  assert(stored);
+  assert(JSON.stringify(stored.data).includes(icon));
+  await call("set_app_favicon", { ...args, version: edit.version, favicon: null });
+  assert.equal((await get()).app.hasFavicon, false);
+});
+
+test("service evidence is scoped to the right apps and discoverable", async (t) => {
+  const { connect, issue, store, owner } = fixture();
+  const data = structuredClone(sample);
+  await store.create({ id: "catalog", ownerId: owner, data });
+  const { client, call } = await connect(await issue("write"));
+  t.after(() => client.close());
+  const [p, q] = data.projects;
+  const { version } = await call("list_projects", {});
+  const args = { projectId: p.id, version };
+  const service = {
+    name: "Mail service",
+    category: "Communication",
+    purpose: "Notification delivery",
+    access: "Request the email reader role from operators.",
+    url: "https://admin.example/",
+    source: "infra/mail.tf",
+    appIds: [p.apps[0].id],
+  };
+  for (const patch of [
+    { appIds: [q.apps[0].id] },
+    { appIds: [p.apps[0].id, p.apps[0].id] },
+    { url: "https://example.test?sig=private" },
+    { access: "token=private" },
+  ]) {
+    await call("add_service", { ...args, service: { ...service, ...patch } }, true);
+  }
+  const created = await call("add_service", { ...args, service });
+  const next = { projectId: p.id, version: created.version };
+  await call("add_service", { ...next, service: { ...service, name: "MAIL SERVICE" } }, true);
+  await call(
+    "update_service",
+    { ...next, serviceId: created.serviceId, changes: { appIds: [q.apps[0].id] } },
+    true,
+  );
+  const read = await connect(await issue("read"));
+  t.after(() => read.client.close());
+  const list = await read.call("list_services", { service: "mail service", details: true });
+  assert.equal(list.total, 1);
+  assert.equal(list.services[0].access, service.access);
+  assert.equal((await read.call("list_apps", { service: service.name })).total, 1);
+  assert.equal((await read.call("list_projects", { service: service.name })).total, 1);
+  assert.equal(
+    (await read.call("get_app", { projectId: p.id, appId: p.apps[1].id })).app.services.length,
+    0,
+  );
+  await read.call("add_service", { ...next, service }, true);
+  const updated = await call("update_service", {
+    ...next,
+    serviceId: created.serviceId,
+    changes: { appIds: [], url: null },
+  });
+  const project = (await read.call("get_project", { projectId: p.id })).project;
+  assert.equal(project.services[0].url, undefined);
+  assert.equal(project.services[0].updatedAt, updated.updatedAt);
+  assert.equal((await read.call("list_services", { appId: p.apps[0].id })).total, 0);
+  assert.equal((await read.call("list_projects", { service: service.name })).total, 1);
+});
+
+test("revision scans retain direct dependency evidence, associations and prior review decisions", async (t) => {
+  const { connect, issue, store, owner } = fixture();
+  const data = structuredClone(sample);
+  await store.create({ id: "catalog", ownerId: owner, data });
+  const { client, call } = await connect(await issue("write"));
+  t.after(() => client.close());
+  const [p, q] = data.projects,
+    [a, b] = p.apps;
+  const base = { projectId: p.id, version: (await call("list_projects", {})).version };
+  const repository = {
+    fullName: "example/garden",
+    defaultBranch: "main",
+    visibility: "private",
+    activity: { year: 2026, kinds: ["commits"] },
+  };
+  const scan = {
+    revision: "a".repeat(40),
+    coverage: "source",
+    summary: "Reviewed manifests",
+    paths: ["app/package.json"],
+  };
+  const dep = {
+    name: "example-lib",
+    version: "2.3.2",
+    resolution: "locked",
+    scope: "runtime",
+    constraint: "^2.3.0",
+  };
+  const manifest = {
+    path: "app/package.json",
+    appIds: [a.id],
+    ecosystem: "npm",
+    lockfile: "pnpm-lock.yaml",
+    dependencies: [dep],
+  };
+  const input = {
+    ...base,
+    repository,
+    scan,
+    apps: [{ appId: a.id, path: "app" }],
+    manifests: [manifest],
+  };
+  for (const edit of [
+    { apps: [{ appId: q.apps[0].id, path: "." }] },
+    { apps: [{ appId: b.id, path: "../other" }] },
+    { manifests: [manifest, manifest] },
+    { manifests: [{ ...manifest, dependencies: [{ ...dep, version: "2.x" }] }] },
+    {
+      manifests: [{ ...manifest, dependencies: [{ ...dep, version: "", resolution: "declared" }] }],
+    },
+    { manifests: [{ ...manifest, dependencies: [{ ...dep, version: "2_beta" }] }] },
+    { manifests: [{ ...manifest, dependencies: [{ ...dep, constraint: "my-internal-string" }] }] },
+    { manifests: [{ ...manifest, lockfile: undefined }] },
+    { manifests: [{ ...manifest, appIds: [q.apps[0].id] }] },
+    {
+      manifests: [
+        { ...manifest, dependencies: [{ ...dep, constraint: "https://user:pw@example.com" }] },
+      ],
+    },
+    { removedPaths: ["missing"] },
+    { scan: { ...scan, revision: "main" } },
+    { scan: { ...scan, paths: [".env.production"] } },
+    { repository: { ...repository, fullName: "https://github.com/example/garden" } },
+    { scan: { ...scan, summary: "password: xyz" } },
+  ])
+    await call("record_scan", { ...input, ...edit }, true);
+  const created = await call("record_scan", input);
+  assert.equal(created.added, 1);
+  await call(
+    "record_scan",
+    { ...input, projectId: q.id, version: created.version, apps: [], manifests: [] },
+    true,
+  );
+  const byRepo = await call("list_repositories", { repository: "EXAMPLE/garden", manifests: true });
+  assert.equal(byRepo.repositories[0].latest.revision, scan.revision);
+  assert.equal(byRepo.repositories[0].packageCount, 1);
+  assert.equal(
+    (await call("list_repositories", { checkedBefore: "2020-01-01T00:00:00Z" })).total,
+    0,
+  );
+  const read = await connect(await issue("read"));
+  t.after(() => read.client.close());
+  await read.call("record_scan", { ...input, version: created.version }, true);
+  const query = { ecosystem: "npm", packageName: dep.name, range: "<3" };
+  assert.equal((await read.call("list_packages", query)).packages[0].lockfile, manifest.lockfile);
+  assert.equal((await read.call("list_packages", { ...query, scope: "dev" })).total, 0);
+  assert.equal((await read.call("list_apps", query)).apps[0].source.path, "app");
+  assert.equal((await read.call("list_projects", query)).projects[0].appCount, 1);
+  const app = (await read.call("get_app", { projectId: p.id, appId: a.id })).app;
+  assert.equal(app.repository.latest.summary, scan.summary);
+  assert.equal(app.manifests[0].packageCount, 1);
+  assert.equal(
+    (await read.call("get_project", { projectId: p.id })).project.repositories[0].manifests[0]
+      .dependencies,
+    undefined,
+  );
+  assert.equal(
+    (await read.call("get_project", { projectId: p.id, includePackages: true })).project
+      .repositories[0].manifests[0].dependencies[0].name,
+    dep.name,
+  );
+  assert.equal(
+    (
+      await read.call("list_knowledge", {
+        projectId: p.id,
+        category: "Prompt",
+        query: "Garden",
+        details: true,
+      })
+    ).knowledge[0].title,
+    p.entries[2].title,
+  );
+  const rule = {
+    technology: dep.name,
+    ecosystem: "npm",
+    range: "<3",
+    title: "Try the next release",
+    body: "Test the library upgrade.",
+  };
+  assert.equal((await call("preview_suggestion", { rule })).total, 1);
+  const made = await call("create_suggestion", { rule, version: created.version });
+  assert.equal(
+    (await call("list_apps", { suggestionId: made.suggestionId })).apps[0].matched[0].version,
+    dep.version,
+  );
+  assert.equal((await call("list_suggestions", query)).total, 1);
+  const byID = { suggestionId: made.suggestionId };
+  assert.equal((await call("list_suggestions", { ...byID, range: "<3" })).total, 1);
+  assert.equal((await call("list_suggestions", { ...byID, technology: dep.name })).total, 1);
+  const second = {
+    ...manifest,
+    path: "second/package.json",
+    dependencies: [{ ...dep, version: "4.0.0", constraint: "^4", alias: "other" }],
+  };
+  const repeat = await call("record_scan", {
+    ...input,
+    manifests: [{ ...manifest, appIds: undefined }, second],
+    version: made.version,
+    scan: { ...scan, revision: "b".repeat(40) },
+  });
+  assert.equal(repeat.changed, 0);
+  assert.equal((await call("list_apps", query)).apps[0].id, a.id);
+  assert.equal((await call("list_packages", { alias: "other" })).packages[0].name, dep.name);
+  assert.equal((await call("list_suggestions", { ...query, range: ">=4" })).total, 0);
+  assert.equal((await call("list_apps", { ...byID, ...query, range: ">=4" })).total, 0);
+  assert.equal((await call("list_apps", { ...byID, range: "<3" })).total, 1);
+  const updated = (await call("list_packages", query)).packages[0];
+  assert.equal(updated.updatedAt, created.updatedAt);
+  assert.equal(updated.revision, "b".repeat(40));
+  const later = await call("record_scan", {
+    ...input,
+    version: repeat.version,
+    scan: { ...scan, revision: "c".repeat(40) },
+    manifests: [{ ...manifest, dependencies: [{ ...dep, version: "3.0.0", constraint: "^3" }] }],
+  });
+  assert.equal(later.changed, 1);
+  assert.equal(
+    (await call("list_repositories", { stale: true })).repositories[0].staleManifestCount,
+    1,
+  );
+  assert.equal((await call("list_packages", { stale: true })).packages[0].alias, "other");
+  assert.equal((await call("list_suggestions", { suggestionId: made.suggestionId })).total, 0);
+  assert.equal(
+    (await call("list_repositories", { history: true })).repositories[0].scans.length,
+    3,
+  );
+  const result = await call("record_scan", {
+    ...input,
+    version: later.version,
+    manifests: [],
+    removedPaths: [manifest.path, second.path],
+  });
+  assert.equal(result.removed, 2);
+  assert.equal((await call("list_packages", {})).total, 0);
 });

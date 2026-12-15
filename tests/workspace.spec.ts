@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { suggestions } from "../src/lib/catalog.ts";
+import { exampleScan } from "../src/lib/example-scan.ts";
 import { sample } from "../src/lib/sample.ts";
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
@@ -17,6 +18,8 @@ test.beforeEach(async ({ page }, info) => {
       },
     ];
   }
+  if (info.title.startsWith("repository evidence") || info.title.startsWith("project search"))
+    exampleScan(data.projects[0]);
   let version = 1;
   await page.context().route("**/api/cloud/", async (route) => {
     const cmd = route.request().postDataJSON();
@@ -29,6 +32,7 @@ test.beforeEach(async ({ page }, info) => {
     if (cmd.version !== String(version))
       return route.fulfill({ status: 409, json: { error: "conflict" } });
     data.projects = cmd.data.projects;
+    data.rules = cmd.data.rules;
     await route.fulfill({
       json: { version: String(++version), updatedAt: new Date().toISOString() },
     });
@@ -46,7 +50,7 @@ test("search, filter, switch views, theme and open the guide", async ({ page, is
   await expect(page.getByRole("article")).toHaveCount(3);
   await button(page, "List view").click();
   await overflow();
-  await button(page, "Use dark theme").click();
+  await page.getByLabel("Theme", { exact: true }).selectOption("dark");
   if (isMobile) await button(page, "Open navigation").click();
   await page.locator(".quick").click();
   await page.getByLabel("Search projects").fill("forecast");
@@ -218,4 +222,157 @@ test("app classifications, sourced findings and stack edits survive reload", asy
   expect(await page.locator("body").evaluate((el) => el.scrollWidth <= window.innerWidth)).toBe(
     true,
   );
+});
+test("system theme follows the OS and manual overrides persist", async ({ page }) => {
+  const theme = page.getByLabel("Theme", { exact: true });
+  await expect(theme).toHaveValue("system");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(page.locator("body")).toHaveCSS("background-color", "rgb(25, 26, 27)");
+  await theme.selectOption("light");
+  await page.reload();
+  await expect(theme).toHaveValue("light");
+  await expect(page.locator("body")).toHaveCSS("background-color", "rgb(255, 255, 255)");
+  await theme.selectOption("system");
+  await expect(page.locator("body")).toHaveCSS("background-color", "rgb(25, 26, 27)");
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect(page.locator("body")).toHaveCSS("background-color", "rgb(255, 255, 255)");
+});
+test("project shortcuts, environment notes and customized agent prompts", async ({ page }) => {
+  await button(page, "Add or update with AI").click();
+  const modal = page.getByRole("dialog");
+  await modal.getByLabel("Project", { exact: true }).selectOption("forest");
+  await modal.getByLabel("Your instructions").fill("Include the new app");
+  const prompt = modal.getByLabel("Review before copying");
+  await expect(prompt).toHaveValue(/kolek-inventory/);
+  await expect(prompt).toHaveValue(/Include the new app/);
+  await modal.getByRole("checkbox").uncheck();
+  await expect(prompt).not.toHaveValue(/kolek-inventory/);
+  await button(page, "Close dialog").click();
+  await button(page, "Edit Canopy").click();
+  await button(page, "Add link").click();
+  await modal.getByLabel("Environment", { exact: true }).fill("Production");
+  await modal.getByLabel("URL", { exact: true }).fill("https://garden.example/");
+  await button(page, "Add link").click();
+  await modal.getByLabel("Environment", { exact: true }).last().fill("Preview");
+  await modal.getByLabel("Notes or URL convention").last().fill("Use the branch deployment.");
+  await button(page, "Save changes").click();
+  await expect(page.getByRole("link", { name: /Open Canopy/ })).toHaveAttribute(
+    "href",
+    "https://garden.example/",
+  );
+  await page.reload();
+  await button(page, "Links for Canopy").click();
+  await expect(modal).toContainText("Use the branch deployment.");
+  await button(page, "Close dialog").click();
+  expect(await page.locator("body").evaluate((el) => el.scrollWidth <= innerWidth)).toBe(true);
+});
+test("grouped technology and suggestion views keep decisions per app", async ({ page }) => {
+  await page.goto("/?section=Technologies");
+  const pg = page.locator(".tech-group").filter({ hasText: "PostgreSQL" });
+  await expect(pg).toHaveCount(1);
+  await pg.locator("summary").click();
+  await expect(pg.getByRole("link", { name: /Canopy/ })).toHaveCount(2);
+  await page.goto("/?section=Suggestions");
+  await button(page, "New suggestion").click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Title").fill("Plan storage checks");
+  await dialog.getByLabel("Recommendation").fill("Review pool size.");
+  await dialog.getByLabel("Technology").fill("PostgreSQL");
+  await dialog.getByLabel("Version range").fill(">=17");
+  await expect(dialog).toContainText("4 matching apps");
+  await button(page, "Create suggestion").click();
+  const group = page.locator(".rule-group").filter({ hasText: "Plan storage checks" });
+  await expect(group).toHaveCount(1);
+  const search = page.getByLabel("Filter suggestions");
+  await search.fill("Canopy");
+  await expect(group.getByRole("button", { name: "Ignore" })).toHaveCount(2);
+  await search.fill("NoSuchSuggestion");
+  await expect(page.getByText("No matching suggestions.")).toBeVisible();
+  await search.clear();
+  await expect(group.getByRole("button", { name: "Ignore" })).toHaveCount(4);
+  await group.getByRole("button", { name: "Ignore" }).first().click();
+  await expect(group).toContainText("3 apps");
+  await page.reload();
+  await expect(group.getByRole("button", { name: "Ignore" })).toHaveCount(3);
+  await button(page, "Manage rules").click();
+  await button(page, "Pause").click();
+  await expect(button(page, "Resume")).toBeVisible();
+  await button(page, "Close dialog").click();
+  await expect(group).toHaveCount(0);
+});
+test("repository evidence, package usage and a service survive app edits and navigation", async ({
+  page,
+}) => {
+  await page.goto("/?section=Repositories");
+  await page.getByLabel("Search repositories").fill("field-guide");
+  await page.locator(".repository > summary").click();
+  await expect(page.getByText(/hosting runtime still needs/)).toBeVisible();
+  await page.getByText("Manifests (1)").click();
+  await expect(page.locator(".manifest-source").first()).toContainText("pnpm-lock");
+  await page.goto("/?section=Technologies&tab=Packages");
+  await page.getByLabel("Filter packages").fill("field-maps");
+  await page.locator(".tech-group summary").click();
+  await expect(page.locator(".package-uses")).toContainText("locked");
+  await page.getByRole("link", { name: "Canopy / Garden" }).click();
+  await button(page, "Edit app").click();
+  await page.getByLabel("Name", { exact: true }).fill("Field app");
+  await button(page, "Save changes").click();
+  await expect(page.locator(".source-link")).toContainText("apps/guide");
+  await page.reload();
+  await page.getByRole("link", { name: /^Packages/ }).click();
+  await expect(page.locator(".tech-group")).toContainText("field-maps");
+  await page.goto("/?project=forest");
+  await button(page, "New service").click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Name", { exact: true }).fill("Email delivery");
+  await dialog.getByLabel("Category").fill("Communication");
+  await dialog.getByLabel("Source").fill("infra/mail.tf");
+  await dialog.getByLabel("Purpose").fill("Deliver notifications");
+  await dialog.getByLabel("Access procedure").fill("Ask for viewer access");
+  await dialog.getByLabel("Field app").check();
+  await button(page, "Create service").click();
+  await expect(dialog).toHaveCount(0);
+  await page.goto("/?section=Services");
+  await page.getByLabel("Search services").fill("Communication");
+  await page.locator(".service summary").click();
+  await expect(page.getByText("Deliver notifications")).toBeVisible();
+  await page.getByRole("link", { name: "Field app" }).click();
+  await expect(page.locator(".service-list")).toContainText("Email delivery");
+  expect(await page.locator("body").evaluate((el) => el.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test("project search and knowledge include technology evidence and provider links", async ({
+  page,
+}) => {
+  const filter = page.getByLabel("Filter projects");
+  await filter.fill("field-maps");
+  await expect(page.getByRole("article")).toHaveCount(1);
+  await filter.fill("Field Maps");
+  await expect(page.getByRole("article")).toHaveCount(1);
+  await page.getByRole("main").getByRole("link", { name: "Canopy", exact: true }).click();
+  await page.locator(".app-line .row").first().click();
+  await page.locator(".env-summary summary").click();
+  await expect(page.locator(".env-summary")).toContainText(
+    "Open the preview from the pull request.",
+  );
+  const item = page.locator("details.dependency").filter({ hasText: "Next.js" });
+  await item.locator("summary").click();
+  await item.getByText("Edit dependency").click();
+  await button(page, "Add observation").click();
+  await page.getByLabel("Topic").fill("Export evidence");
+  await page.getByLabel("Finding").fill("The docs build exports static pages.");
+  await page.getByLabel("Source").fill("apps/docs/next.config.ts");
+  await button(page, "Save changes").click();
+  await page.locator(".app-tabs").getByText("Knowledge").click();
+  await expect(page.getByText("Export evidence")).toBeVisible();
+  await page.goto("/?section=Knowledge");
+  await page.getByLabel("Knowledge category").selectOption("Finding");
+  await page.getByLabel("Search knowledge").fill("apps/docs/next.config.ts");
+  await page.locator(".finding summary").click();
+  await expect(page.getByText("Source · apps/docs/next.config.ts")).toBeVisible();
+  await page.locator(".finding a").click();
+  await expect(page).toHaveURL(/app=forest-app-0/);
+  await page.goBack();
+  await expect(page.getByLabel("Knowledge category")).toHaveValue("Finding");
+  expect(await page.locator("body").evaluate((el) => el.scrollWidth <= innerWidth)).toBe(true);
 });
