@@ -420,7 +420,7 @@ function tools(store: Store, owner: string, write: boolean) {
   );
   change(
     "set_project_artwork",
-    "Set a project favicon (64×64, 4 KiB) and/or app screenshot cover (960×420, 32 KiB). Supply base64 WebP without metadata or a URL prefix, or null to reset. Review for private information first.",
+    "Set a project favicon (64×64, 4 KiB) and/or app screenshot cover (prefer 480×160 for cards, maximum 960×420 and 32 KiB). Supply base64 WebP without metadata or a URL prefix, or null to reset. Review for private information first.",
     {
       ...project,
       favicon: favicon.nullable().optional(),

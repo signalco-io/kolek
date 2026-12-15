@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import sharp from "sharp";
 import { thumbnail } from "../.agents/skills/kolek-artwork/scripts/prepare.mjs";
 import { scan } from "../.agents/skills/kolek-inventory/scripts/scan.mjs";
 import { favicon, screenshot } from "../src/lib/catalog.ts";
@@ -60,6 +61,8 @@ test("inventory resolves monorepo locks and omits scripts, URL versions, hidden 
 test("artwork preparation creates bounded thumbnails with distinct image limits", async () => {
   const icon = await thumbnail("favicon", "public/brand/mark.png");
   const cover = await thumbnail("screenshot", "public/covers/forest.webp");
+  const { width, height } = await sharp(cover).metadata();
+  assert.deepEqual([width, height], [480, 160]);
   assert(favicon.safeParse(icon.toString("base64")).success);
   assert(screenshot.safeParse(cover.toString("base64")).success);
   assert(!favicon.safeParse(cover.toString("base64")).success);
