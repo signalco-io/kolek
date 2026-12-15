@@ -4,6 +4,7 @@ import {
   type Catalog,
   id,
   type Manifest,
+  manifestPath,
   type Repository,
   repoInfo,
   sameTech,
@@ -21,7 +22,8 @@ export const scanFields = {
     .max(128)
     .optional(),
   manifests: z.array(scanManifest).max(256).optional(),
-  removedPaths: z.array(sourcePath).max(256).optional(),
+  removedPaths: z.array(manifestPath).max(256).optional(),
+  unchangedPaths: z.array(manifestPath).max(256).optional(),
 };
 const input = z.strictObject(scanFields);
 function packageMap(manifests: Manifest[]) {
@@ -60,7 +62,14 @@ function delta(old: Manifest[], next: Manifest[]) {
 export function recordScan(
   data: Catalog,
   projectId: string,
-  { repository, scan, apps = [], manifests = [], removedPaths = [] }: z.infer<typeof input>,
+  {
+    repository,
+    scan,
+    apps = [],
+    manifests = [],
+    removedPaths = [],
+    unchangedPaths = [],
+  }: z.infer<typeof input>,
   now: string,
 ) {
   const project = data.projects.find((p) => p.id === projectId);
@@ -70,13 +79,22 @@ export function recordScan(
     throw new Problem(409, "This repository already belongs to a different project.");
   const previous = project.repositories?.find(match);
   const known = new Map(project.apps.map((a) => [a.id, a]));
-  const paths = [...manifests.map((m) => m.path), ...removedPaths];
+  const paths = [...manifests.map((m) => m.path), ...removedPaths, ...unchangedPaths];
   if (
     new Set(paths).size !== paths.length ||
     new Set(apps.map((a) => a.appId)).size !== apps.length
   )
     throw new Problem(400, "Supply each app and manifest path only once.");
   const next = new Map(previous?.manifests.map((m) => [m.path, m]));
+  if (unchangedPaths.length && scan.coverage === "metadata")
+    throw new Problem(400, "A metadata check cannot verify manifest contents.");
+  for (const path of unchangedPaths) {
+    const old = next.get(path);
+    if (!old) throw new Problem(404, "Verified manifest was not found.");
+    // The client has checked the old resolution inputs against this revision.
+    // The dependency edit date, app associations and versions stay intact.
+    next.set(path, { ...old, revision: scan.revision });
+  }
   for (const path of removedPaths) {
     if (!next.delete(path)) throw new Problem(404, "Manifest to remove was not found.");
   }

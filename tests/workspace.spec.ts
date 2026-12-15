@@ -376,3 +376,39 @@ test("project search and knowledge include technology evidence and provider link
   await expect(page.getByLabel("Knowledge category")).toHaveValue("Finding");
   expect(await page.locator("body").evaluate((el) => el.scrollWidth <= innerWidth)).toBe(true);
 });
+
+test("repository evidence review is read-only and version filters survive browser navigation", async ({
+  page,
+}) => {
+  await page.goto("/?section=Repositories");
+  await button(page, "Plan a scan").click();
+  const dialog = page.getByRole("dialog");
+  const prompt = dialog.getByLabel("Review before copying");
+  await expect(prompt).toHaveValue(/read-only/);
+  await expect(prompt).toHaveValue(/revisions.mjs/);
+  await expect(prompt).toHaveValue(/list_packages with grouped:true/);
+  await expect(prompt).not.toHaveValue(/record_scan/);
+  await expect(dialog.getByLabel("Saved prompt")).toHaveCount(0);
+  await dialog.getByLabel("Project", { exact: true }).selectOption("forest");
+  await expect(prompt).toHaveValue(/projectId forest/);
+  await dialog.getByRole("checkbox").uncheck();
+  await expect(prompt).not.toHaveValue(/revisions.mjs/);
+  expect(await page.locator("body").evaluate((el) => el.scrollWidth <= innerWidth)).toBe(true);
+  await button(page, "Close dialog").click();
+  await page.getByLabel("Scan coverage").selectOption("Earlier manifests");
+  await expect(page.getByText("No matching repositories.")).toBeVisible();
+  await page.goBack();
+  await expect(page.locator(".repository")).toHaveCount(1);
+  await page.goto("/?section=Technologies&tab=Packages");
+  const evidence = page.getByLabel("Version evidence");
+  await evidence.selectOption("unknown");
+  await expect(page.getByText("No matching packages.")).toBeVisible();
+  await evidence.selectOption("locked");
+  await expect(page.locator(".tech-group")).toHaveCount(1);
+  await expect(page).toHaveURL(/resolution=locked/);
+  await page.reload();
+  await expect(evidence).toHaveValue("locked");
+  await page.goBack();
+  await expect(evidence).toHaveValue("unknown");
+  expect(await page.locator("body").evaluate((el) => el.scrollWidth <= innerWidth)).toBe(true);
+});

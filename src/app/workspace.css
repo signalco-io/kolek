@@ -1838,3 +1838,23 @@ button:disabled {
     display: none;
   }
 }
+
+.scan-overview {
+  font-size: 14px;
+  line-height: 1.5;
+}
+.scan-overview span {
+  color: var(--hint);
+}
+@media (min-width: 561px) and (max-width: 1000px) {
+  .package-filters {
+    flex-wrap: wrap;
+  }
+  .package-filters .search-field {
+    flex: 1 1 100%;
+  }
+  .package-filters select {
+    flex: 1;
+    max-width: 100%;
+  }
+}

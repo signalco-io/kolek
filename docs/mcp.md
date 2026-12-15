@@ -23,8 +23,8 @@ Read-only clients have ten tools. For a large workspace start with a compact lis
 | --- | --- | --- |
 | `list_projects` | `{"compact":true,"technology":"Next.js","range":">=16"}` | Projects with at least one matching app and the count per project. Use `includeLinks:true` for project destinations. |
 | `list_apps` | `{"projectId":"forest","includeLinks":true}` | App IDs, types, sources, lifecycle, open counts and optional project and app links. Add `includeStack:true` for stack names, categories and versions without long findings. |
-| `list_repositories` | `{"sourceCheckedBefore":"2026-03-01T00:00:00Z","limit":10}` | Oldest reviews first, including repositories with no retained full source review |
-| `list_packages` | `{"ecosystem":"npm","packageName":"next","scope":"runtime","range":"<16"}` | Direct declarations, exact registry names, installation aliases, paths, revisions, app IDs and version evidence |
+| `list_repositories` | `{"sourceCheckedBefore":"2026-03-01T00:00:00Z","limit":10}` | Oldest reviews first, including repositories with no retained full source review. Use `compact:true` to compare revisions. |
+| `list_packages` | `{"ecosystem":"npm","packageName":"next","scope":"runtime","range":"<16"}` | Direct declarations, exact registry names, installation aliases, paths, revisions, app IDs and version evidence. Use `grouped:true` to summarize versions across apps. |
 | `list_technologies` | `{"projectId":"forest"}` | Curated stack items grouped by name and version with app counts |
 | `list_services` | `{"service":"GitHub","details":true}` | Service usage, source, purpose and access procedures. An empty app list indicates a project resource. |
 | `list_knowledge` | `{"query":"routing","category":"Finding","details":true}` | App and technology observations. Also supports Prompt, Skill, Design, Infrastructure and Note. |
@@ -53,6 +53,21 @@ Edit access adds the following tools. Every mutation requires the exact opaque `
 | `complete_suggestion` | Record a verified result on one open app/rule key. |
 
 Browser and agent edits use the same cloud catalog. Reload the page or return to its window with no dialog open to see the latest saved changes. Large workspaces use the [same conditional write path](hosting.md#inventory-persistence).
+
+## Plan a scan
+
+Choose **Plan a scan** in Repositories for a read-only prompt. The default covers the workspace. Select one project to scope every query to its ID. These steps can also be run directly by a trusted agent.
+
+1. Call `list_repositories` with `{"compact":true,"limit":100}`. Include `projectId` for one project. Collect all pages at the same workspace version and restart on any version change. Keep the results private.
+2. Check the returned GitHub names and your active GitHub CLI account. For GitHub.com repositories you are authorized to inspect, the optional helper below sends only owner and repository names to GitHub over the authenticated CLI. It accepts a complete response with `nextOffset:null` or one array combining all the pages’ `repositories`. It requests metadata only. The CLI handles GitHub authentication.
+3. Review the returned `attention` list. Investigate moved repositories before recording a new name. An inaccessible or missing head requires verification. A clean comparison only concerns the recorded metadata and default branch head. Check hosting and release evidence separately.
+4. Call `list_packages` with `{"grouped":true,"limit":100}` for distinct ecosystem and registry names. Filters apply before grouping and pagination counts groups. Each result includes unique nonempty versions and declaration, project and app counts. Nonzero `unresolvedCount`, `workspaceCount` and `staleCount` highlight gaps. Versions sort as labels. Filter by a semver range or exact version when checking applicability. Omit `grouped` to inspect source files, scopes, aliases and version evidence for a candidate. Verify operational use before proposing changes.
+
+```sh
+node .agents/skills/kolek-inventory/scripts/revisions.mjs --before 2026-03-01 < /private/repositories.json
+```
+
+The optional UTC date flags older or absent full source reviews. Exit status 0 means the comparison ran, including any changes. Status 1 indicates invalid input. Status 2 means at least one head could not be verified. No workspace, repository or deployment is changed.
 
 ## Refresh a repository
 
@@ -97,7 +112,7 @@ Browser and agent edits use the same cloud catalog. Reload the page or return to
 
 Choose `source`, `partial` or `metadata` according to the work performed. Include evidence paths and any gaps. Use `locked` with an exact lockfile version and path, `declared` with an exact manifest version, `workspace` for internal references and `unknown` for unresolved ranges. The last two use an empty version. Omit credentials, registry URLs and arbitrary manifest text. A declared version alone cannot establish what ran in production.
 
-Each supplied path replaces its dependencies as a complete list. Omitted `appIds` keep the prior assignment, defaulting to project scope for a new file. An explicit `[]` clears app links. Omitted paths keep their prior revision and evidence. Use `removedPaths` only for confirmed deletions. The response counts additions, changes and removals. Check for stale files after a partial scan. Split large requests by whole manifest, keeping each MCP body below 1 MiB. Keep evidence for one repository under one project.
+Each supplied path replaces its dependencies as a complete list. Omitted `appIds` keep the prior assignment, defaulting to project scope for a new file. An explicit `[]` clears app links. Omitted paths keep their prior revision and evidence. To avoid resending dependencies after a source review, pass `unchangedPaths` with the paths of stored manifests whose contents, lockfiles, shared resolution inputs and app assignments you verified at the new revision. For example, `"unchangedPaths":["tools/package.json"]` advances the revision and keeps the original edit date. Metadata-only checks cannot use `unchangedPaths`. Use `removedPaths` only for confirmed deletions. A path can occur in only one of these lists. The response counts additions, changes and removals. Check for stale files after a partial scan. Split large requests by whole manifest, keeping each MCP body below 1 MiB. Keep evidence for one repository under one project.
 
 ## Services and environments
 

@@ -273,7 +273,7 @@ function tools(store: Store, owner: string, write: boolean) {
   }
   change(
     "record_scan",
-    "Register or refresh a GitHub repository under a project after checking its revision. Supply app IDs and relative paths to link sources. Each supplied manifest replaces that path with its complete direct dependency list. Omit manifest appIds to preserve links. Supply [] to unlink all. Other paths stay unchanged unless named in removedPaths. Use locked only with lockfile evidence. Empty version means unresolved. Include gaps and distinguish deployment checks from source.",
+    "Register or refresh a GitHub repository under a project after checking its revision. Supply app IDs and relative paths to link sources. Each supplied manifest replaces that path with its complete direct dependency list. Omit manifest appIds to preserve links. Supply [] to unlink all. Use unchangedPaths only after verifying a stored manifest, lockfile, resolution inputs and links against this revision. Omitted paths keep older evidence. Use removedPaths for confirmed deletions. Use locked only with lockfile evidence. Empty version means unresolved. Include gaps and distinguish deployment checks from source.",
     { ...project, ...scanFields },
     (data, { projectId, ...scan }, now) => recordScan(data, projectId, scan, now),
   );
