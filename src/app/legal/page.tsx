@@ -12,7 +12,7 @@ export default function Legal() {
         {new URL(hostedOrigin).hostname}. If you use another copy of Kolek, contact the person or
         organisation running that site.
       </p>
-      <h2>Contact</h2>
+      <h2 id="contact">Contact</h2>
       <p>
         For help with invitations, access, service complaints or questions about these terms, email{" "}
         <Email to="contact" />. Include enough detail to identify the issue and tell us how you

@@ -1,4 +1,3 @@
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { z } from "zod";
 import {
@@ -34,7 +33,15 @@ import {
   tool,
 } from "../src/lib/catalog.ts";
 import { authenticate } from "./agents.ts";
-import { projectRead, registerDiscovery } from "./discovery.ts";
+import { page, paginate, projectRead, registerDiscovery } from "./discovery.ts";
+import { kolekServer } from "./mcp-guide.ts";
+import {
+  changeOutputs,
+  getAppOutput,
+  getProjectOutput,
+  previewOutput,
+  reply,
+} from "./mcp-output.ts";
 import { recordScan, scanFields } from "./scans.ts";
 import { maxCatalogBytes, Problem, type Store } from "./store.ts";
 
@@ -89,9 +96,6 @@ function observedStack(previous: App["stack"], items: z.infer<typeof stack>, now
 }
 const project = { projectId: id, version };
 
-function reply(value: unknown, isError = false) {
-  return { content: [{ type: "text" as const, text: JSON.stringify(value) }], isError };
-}
 const missing = (kind: string) => new Problem(404, `${kind} not found.`);
 function byId<T extends { id: string }>(values: T[], key: string, kind: string) {
   const target = values.find((v) => v.id === key);
@@ -130,7 +134,7 @@ function insertApp(p: Project, data: z.infer<typeof app>, updatedAt: string) {
 }
 
 function tools(store: Store, owner: string, write: boolean) {
-  const server = new McpServer({ name: "kolek", version: "0.5.0" }, { instructions: notes });
+  const server = kolekServer(write ? "write" : "read");
   async function read() {
     const current = await store.read(owner, "catalog");
     const data: Catalog = current
@@ -138,7 +142,7 @@ function tools(store: Store, owner: string, write: boolean) {
       : { version: 1, sample: false, projects: [] };
     return { current, data, version: current ? current._etag : "empty" };
   }
-  async function safely(work: () => Promise<unknown>) {
+  async function safely(work: () => Promise<Record<string, unknown>>) {
     try {
       return reply(await work());
     } catch (e) {
@@ -157,7 +161,14 @@ function tools(store: Store, owner: string, write: boolean) {
     "get_project",
     {
       description: `Read apps, stack, services, repositories, notes, prompts, skills and open suggestions. Dependency lists are omitted unless includePackages is true. Prefer list_packages for large projects. ${notes}`,
-      inputSchema: z.strictObject({ projectId: id, includePackages: z.boolean().optional() }),
+      inputSchema: z.strictObject({
+        projectId: id.describe("Project ID from list_projects."),
+        includePackages: z
+          .boolean()
+          .optional()
+          .describe("Include every direct dependency. Use list_packages for smaller pages."),
+      }),
+      outputSchema: getProjectOutput,
       annotations: readonly,
     },
     async ({ projectId, includePackages }) =>
@@ -174,8 +185,12 @@ function tools(store: Store, owner: string, write: boolean) {
   server.registerTool(
     "get_app",
     {
-      description: `Read a single app, classifications, stack findings, app notes and open suggestions. ${notes}`,
-      inputSchema: z.strictObject({ projectId: id, appId: id }),
+      description: `Read a single app, stack, linked services, notes and open suggestions. Check get_project for shared project context. ${notes}`,
+      inputSchema: z.strictObject({
+        projectId: id.describe("Project ID from the app row."),
+        appId: id.describe("App ID from list_apps."),
+      }),
+      outputSchema: getAppOutput,
       annotations: readonly,
     },
     async ({ projectId, appId }) =>
@@ -185,16 +200,16 @@ function tools(store: Store, owner: string, write: boolean) {
         return { version, projectId, app: appContext(p, byId(p.apps, appId, "App"), data.rules) };
       }),
   );
-  if (!write) return server;
   server.registerTool(
     "preview_suggestion",
     {
       description:
-        "Dry run a proposed rule across this workspace. Check the target apps before creating a suggestion. The optional requires field names another technology on the same app.",
+        "Preview a proposed rule without saving. Set technology and a semver range. Set requires for another stack item on the same app or ecosystem for an exact registry package. Existing rules exclude closed targets. Pages default to 100 apps. Follow nextOffset until null.",
       annotations: readonly,
-      inputSchema: z.strictObject({ rule: ruleInput }),
+      inputSchema: z.strictObject({ rule: ruleInput, ...page }),
+      outputSchema: previewOutput,
     },
-    async ({ rule }) =>
+    async ({ rule, offset, limit = 100 }) =>
       safely(async () => {
         const { version, data } = await read();
         const existing = duplicateRule(data.rules, rule);
@@ -212,17 +227,20 @@ function tools(store: Store, owner: string, write: boolean) {
             })
             .map((a) => ({ projectId: p.id, project: p.name, appId: a.id, app: a.name })),
         );
+        const { rows, total, nextOffset } = paginate(apps, { offset, limit });
         return {
           version,
-          ...(existing ? { existingId: existing.id } : {}),
-          total: apps.length,
-          apps: apps.slice(0, 100),
-          truncated: apps.length > 100,
+          ...(existing && (write || total) ? { existingId: existing.id } : {}),
+          total,
+          apps: rows,
+          nextOffset,
+          truncated: nextOffset !== null,
         };
       }),
   );
+  if (!write) return server;
   function change<S extends z.ZodRawShape & { version: typeof version }>(
-    key: string,
+    key: keyof typeof changeOutputs,
     description: string,
     schema: S,
     edit: (
@@ -240,6 +258,7 @@ function tools(store: Store, owner: string, write: boolean) {
       {
         description: `${description} Re-read after conflicts. ${notes}`,
         inputSchema: validator,
+        outputSchema: changeOutputs[key],
         annotations: {
           readOnlyHint: false,
           destructiveHint:

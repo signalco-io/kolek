@@ -1,17 +1,13 @@
 import { GeistSans } from "geist/font/sans";
 import type { Metadata } from "next";
-import { siteOrigin } from "../lib/site";
+import { description, product, publicMetadata, site } from "../lib/public-site";
 import "./base.css";
 
 export const metadata: Metadata = {
-  metadataBase: siteOrigin,
-  alternates: { canonical: "/" },
-  title: { default: "Kolek · Projects", template: "%s · Kolek" },
-  description:
-    "Keep your apps, stack and project knowledge together. Open-source software inventory for people and AI agents.",
-  openGraph: {
-    images: [{ url: "/brand/mark.png", width: 512, height: 512, alt: "Kolek" }],
-  },
+  metadataBase: site,
+  ...publicMetadata("/", "Kolek · Software inventory for AI agents", description),
+  title: { default: "Kolek · Software inventory for AI agents", template: "%s · Kolek" },
+  other: { "is-agentic-site-type": "app" },
   icons: { icon: "/brand/mark.svg", apple: "/brand/touch.png" },
 };
 export default function Layout({ children }: { children: React.ReactNode }) {
@@ -20,7 +16,12 @@ export default function Layout({ children }: { children: React.ReactNode }) {
       <head>
         <script>{`try{const theme=localStorage.getItem('kolek.appearance');if(theme==='light'||theme==='dark')document.documentElement.dataset.theme=theme}catch{}`}</script>
       </head>
-      <body>{children}</body>
+      <body>
+        <script type="application/ld+json">
+          {JSON.stringify(product).replace(/</g, "\\u003c")}
+        </script>
+        {children}
+      </body>
     </html>
   );
 }

@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { Appearance } from "../../components/appearance";
 import { Logo } from "../../components/identity";
+import { publicMetadata } from "../../lib/public-site";
 import { policies } from "../../lib/site";
 import "./legal.css";
 
@@ -10,7 +11,7 @@ type Policy = keyof typeof policies;
 
 export function policyMetadata(key: Policy): Metadata {
   const { title, description, path } = policies[key];
-  return { title, description, alternates: { canonical: path } };
+  return publicMetadata(path, title, description);
 }
 
 export function Email({ to }: { to: "contact" | "privacy" | "security" }) {

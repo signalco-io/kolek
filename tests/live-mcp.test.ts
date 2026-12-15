@@ -24,11 +24,18 @@ function fixture() {
         mcp(new Request(input, init), origin, () => state.store, policy),
     });
     await client.connect(transport);
+    // Let the SDK validate each successful call against the advertised JSON schema.
+    const { tools } = await client.listTools();
+    assert(tools.every((tool) => tool.outputSchema?.required?.includes("version")));
+    assert.equal(tools.filter((tool) => tool.annotations?.readOnlyHint).length, 11);
     const call = async (name: string, args: Record<string, unknown>, error = false) => {
       const result = await client.callTool({ name, arguments: args });
       assert.equal(Boolean(result.isError), error, name);
       const item = (result.content as { text: string }[])[0];
-      return error ? item.text : JSON.parse(item.text);
+      if (error) return item.text;
+      const value = JSON.parse(item.text);
+      assert.deepEqual(result.structuredContent, value, name);
+      return value;
     };
     return { client, call };
   };
@@ -50,6 +57,7 @@ test("HTTP discovery, revocation, expiry and isolation", async (t) => {
     "list_services",
     "list_suggestions",
     "list_technologies",
+    "preview_suggestion",
   ]);
   await call("create_project", { name: "Not allowed", version: "empty", description: "" }, true);
   assert.equal(await store.read(owner, "catalog"), undefined);
@@ -59,6 +67,8 @@ test("HTTP discovery, revocation, expiry and isolation", async (t) => {
   await manage(store, owner, { op: "revoke_agent", id: agents[0].id });
   await assert.rejects(authenticate(store, token));
   await assert.rejects(client.listTools());
+  await assert.rejects(client.listResources());
+  await assert.rejects(client.listPrompts());
   const expired = await issue("write");
   const record = docs.get(`${owner}/agents`);
   assert(record);
@@ -96,11 +106,69 @@ test("agents can assign, filter and clear project groups", async (t) => {
   });
   const list = await call("list_projects", { group: "personal", compact: true });
   assert.deepEqual(list.projects[0].groups, ["Personal", "Demos"]);
+  assert.deepEqual((await call("get_project", { projectId })).project.groups, [
+    "Personal",
+    "Demos",
+  ]);
+  assert.equal((await call("list_projects", { group: "Personal", query: "Fir" })).total, 0);
   assert.equal((await call("list_apps", { group: "Demos" })).total, 1);
   assert.equal((await call("list_projects", { group: "Demo" })).total, 0);
   await call("update_project", { projectId, version: renamed.version, groups: [] });
   assert.equal((await call("list_projects", { group: "Demos" })).total, 0);
   assert.equal((await call("get_project", { projectId })).project.name, "Spruce");
+});
+test("authenticated guides and prompts describe the current scope without reading project content", async (t) => {
+  const { connect, issue, owner, store } = fixture();
+  await store.create({ ownerId: owner, id: "catalog", data: structuredClone(sample) });
+  const { client } = await connect(await issue("read"));
+  t.after(() => client.close());
+  assert.match(client.getInstructions() ?? "", /read-only workspace/);
+  assert.match(client.getInstructions() ?? "", /nextOffset/);
+  const { resources } = await client.listResources();
+  assert.deepEqual(resources.map((r) => r.uri).sort(), [
+    "kolek://guide/skills",
+    "kolek://guide/start",
+  ]);
+  const start = await client.readResource({ uri: "kolek://guide/start" });
+  const skills = await client.readResource({ uri: "kolek://guide/skills" });
+  assert.match(JSON.stringify(start), /list_packages/);
+  for (const name of ["inventory", "suggestions", "artwork"])
+    assert(
+      JSON.stringify(skills).includes(
+        `https://github.com/signalco-io/kolek/blob/main/.agents/skills/kolek-${name}/SKILL.md`,
+      ),
+    );
+  assert.deepEqual((await client.listPrompts()).prompts.map((p) => p.name).sort(), [
+    "plan_scan",
+    "review_suggestion",
+  ]);
+  const plan = await client.getPrompt({ name: "plan_scan" });
+  assert.match(JSON.stringify(plan), /read-only/);
+  const scoped = await client.getPrompt({ name: "plan_scan", arguments: { projectId: "forest" } });
+  assert.match(JSON.stringify(scoped), /forest/);
+  const review = await client.getPrompt({
+    name: "review_suggestion",
+    arguments: { suggestionId: "forms-v1" },
+  });
+  assert.match(JSON.stringify(review), /forms-v1/);
+  assert.doesNotMatch(
+    JSON.stringify({ start, skills, plan, scoped, review }),
+    /Canopy|Garden planning|Preview access/,
+  );
+  await assert.rejects(client.getPrompt({ name: "review_suggestion" }));
+  await assert.rejects(
+    client.getPrompt({ name: "plan_scan", arguments: { projectId: "forest\nother" } }),
+  );
+  await assert.rejects(client.getPrompt({ name: "update_inventory" }));
+  await assert.rejects(client.readResource({ uri: "kolek://guide/forest" }));
+
+  const editor = await connect(await issue("write"));
+  t.after(() => editor.client.close());
+  assert.match(editor.client.getInstructions() ?? "", /edit access/);
+  assert.match(
+    JSON.stringify(await editor.client.getPrompt({ name: "update_inventory" })),
+    /record_scan/,
+  );
 });
 test("versioned edits through the SDK preserve ignored decisions and reject invalid fields", async (t) => {
   const { connect, owner, issue, store } = fixture();
@@ -327,6 +395,119 @@ test("app readings isolate decisions, preserve observations and validate evidenc
   assert.deepEqual(app.suggestions, []);
   assert.deepEqual((await call("get_app", { ...ids, appId: b.id })).app, sibling.app);
 });
+test("display names and exact linked hostnames disambiguate apps without matching siblings or notes", async (t) => {
+  const { store, owner, connect, issue } = fixture();
+  const data = structuredClone(sample);
+  const [p, q] = data.projects;
+  const [a, b] = p.apps;
+  const link = (url: string) => ({ environment: "Preview", url, updatedAt: p.updatedAt });
+  p.links = [link("https://shared.example/overview")];
+  a.links = [
+    link("https://app.example/garden"),
+    link("http://localhost:4050"),
+    link("http://[::1]:4050"),
+  ];
+  b.links = [
+    link("https://other.app.example"),
+    { environment: "Local", notes: "app.example", updatedAt: p.updatedAt },
+  ];
+  q.apps[0].name = "Garden Studio";
+  await store.create({ ownerId: owner, id: "catalog", data });
+  const { client, call } = await connect(await issue("read"));
+  t.after(() => client.close());
+  const projects = await call("list_projects", { query: " NOpY ", hostname: "APP.example" });
+  assert.equal(projects.total, 1);
+  assert.equal(projects.projects[0].apps.length, 1);
+  assert.equal(projects.projects[0].apps[0].id, a.id);
+  assert.equal((await call("list_projects", { hostname: "shared.example" })).total, 1);
+  assert.equal((await call("list_apps", { hostname: "shared.example" })).total, 0);
+  assert.equal(
+    (await call("list_projects", { hostname: "app.example", technology: "MDX" })).total,
+    0,
+  );
+  const first = await call("list_apps", { query: "GaRdEn", limit: 1 });
+  assert.equal(first.total, 2);
+  assert.equal(
+    (await call("list_apps", { query: "garden", offset: first.nextOffset })).apps[0].id,
+    q.apps[0].id,
+  );
+  for (const hostname of ["APP.EXAMPLE", "localhost", "[::1]"]) {
+    const result = await call("list_apps", { query: "gard", hostname, includeLinks: true });
+    assert.equal(result.total, 1);
+    assert.equal(result.apps[0].id, a.id);
+    assert.equal(result.apps[0].links[0].url, a.links[0].url);
+  }
+  assert.equal((await call("list_apps", { hostname: "example" })).total, 0);
+  for (const hostname of [
+    "https://app.example",
+    "app.example:443",
+    "*.example",
+    "app.example/path",
+    "user@app.example",
+    "app.example?test",
+    "",
+  ])
+    await call("list_apps", { hostname }, true);
+});
+
+test("read-only previews paginate current targets and never expose closed matches", async (t) => {
+  const { store, owner, connect, issue } = fixture();
+  const data = structuredClone(sample);
+  const [p] = data.projects;
+  data.projects = [p];
+  p.apps = Array.from({ length: 105 }, (_, i) => ({
+    id: `target-${i}`,
+    name: `App ${i}`,
+    updatedAt: p.updatedAt,
+    stack: [
+      { name: "Node.js", version: "22.x" },
+      { name: "Vercel", version: "" },
+    ],
+  }));
+  const rule = {
+    title: "Upgrade runtime",
+    technology: "Node.js",
+    requires: "Vercel",
+    range: "22.x",
+    body: "Verify the build and runtime.",
+  };
+  data.rules = [{ ...rule, id: "upgrade", updatedAt: p.updatedAt }];
+  p.ignored = ["target-0/upgrade"];
+  p.completed = [
+    {
+      key: "target-1/upgrade",
+      summary: "Updated",
+      verification: "Tests passed",
+      completedAt: p.updatedAt,
+    },
+  ];
+  p.apps[2].lifecycle = "retired";
+  p.apps[3].lifecycle = "archived";
+  const saved = await store.create({ ownerId: owner, id: "catalog", data });
+  const { client, call } = await connect(await issue("read"));
+  t.after(() => client.close());
+  const first = await call("preview_suggestion", { rule });
+  assert.equal(first.version, saved._etag);
+  assert.equal(first.existingId, "upgrade");
+  assert.equal(first.total, 101);
+  assert.equal(first.apps.length, 100);
+  assert.equal(first.truncated, true);
+  assert.equal(first.nextOffset, 100);
+  assert.equal(first.apps[0].appId, "target-4");
+  const last = await call("preview_suggestion", { rule, offset: first.nextOffset, limit: 1 });
+  assert.equal(last.apps[0].appId, "target-104");
+  assert.equal(last.nextOffset, null);
+  assert.equal(last.truncated, false);
+  await call("preview_suggestion", { rule, limit: 101 }, true);
+  await call("create_suggestion", { rule, version: saved._etag }, true);
+  assert.equal((await store.read(owner, "catalog"))?._etag, saved._etag);
+  data.rules[0].archived = true;
+  await store.replace({ ...saved, data }, saved._etag);
+  const paused = await call("preview_suggestion", { rule });
+  assert.equal(paused.total, 0);
+  assert.equal(paused.existingId, undefined);
+});
+
 test("filtered discovery, version ranges and scoped reusable suggestions", async (t) => {
   const { store, owner, connect, issue } = fixture();
   const data = structuredClone(sample);
