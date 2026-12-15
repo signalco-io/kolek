@@ -4,6 +4,7 @@ import { repo } from "../lib/public-site";
 import { Appearance } from "./appearance";
 import { Feedback } from "./feedback";
 import { Logo } from "./identity";
+import { LegalLinks } from "./legal-links";
 import "./public-page.css";
 
 export function PublicPage({ children, guide = false }: { children: ReactNode; guide?: boolean }) {
@@ -34,7 +35,9 @@ export function PublicPage({ children, guide = false }: { children: ReactNode; g
         <a href="/brand/">Brand guide</a>
         <a href="/llms.txt">Agent index</a>
         <a href={repo}>GitHub</a>
-        <a href="/developers/#contact">Contact</a>
+        <a href="/developers/#about">About</a>
+        <a href="/legal/#contact">Contact</a>
+        <LegalLinks />
       </footer>
     </div>
   );

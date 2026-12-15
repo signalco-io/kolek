@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { Appearance } from "../../components/appearance";
 import { Feedback } from "../../components/feedback";
 import { Logo, Scenery } from "../../components/identity";
+import { LegalLinks } from "../../components/legal-links";
 import { covers } from "../../lib/catalog";
 import { publicMetadata } from "../../lib/public-site";
 import "./brand.css";
@@ -111,6 +112,9 @@ export default function Brand() {
           ))}
         </div>
       </section>
+      <footer className="public-links">
+        <LegalLinks />
+      </footer>
     </main>
   );
 }

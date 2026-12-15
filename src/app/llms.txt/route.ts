@@ -16,6 +16,8 @@ Use Kolek to find an app's repository and runtime, compare versions across apps,
 - [Developer guide](${site}developers/): Connect through MCP and choose a scope.
 - [Markdown quickstart](${site}developers.md): Look up an app or plan a read-only scan.
 - [MCP tool reference](${repo}/blob/main/docs/mcp.md): Inputs, paging, version checks and examples.
+- [Hosted service](${site}legal/): Operator, contact information and security reporting.
+- [Privacy](${site}legal/privacy-policy/): Storage, retention and deletion.
 - [Source and hosting](${repo}): Run your own installation.
 
 Use Streamable HTTP POST at ${site}api/mcp/ with a bearer credential from Account → Manage MCP access. Keep the trailing slash. The endpoint requires authentication. Never request a token in chat.

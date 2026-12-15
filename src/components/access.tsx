@@ -11,6 +11,7 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { repo } from "../lib/public-site";
 import { type Enrollment, request } from "../lib/session";
+import { hostedOrigin, policies } from "../lib/site";
 import { AgentPrompt } from "./agent-prompt";
 import { Scenery } from "./identity";
 import { Route, visit } from "./navigation";
@@ -179,6 +180,13 @@ function AccessForm({ registration, load, problem, loading, preview }: AccessPro
                     maxLength={64}
                   />
                 </label>
+              )}
+              {register && window.location.origin === hostedOrigin && (
+                <small className="registration-terms">
+                  By creating a hosted account, you agree to the{" "}
+                  <a href={policies.terms.path}>terms of service</a>. See how we handle your data in
+                  the <a href={policies.privacy.path}>privacy policy</a>.
+                </small>
               )}
               {error && <p role="alert">{error}</p>}
               <button type="submit" className="button primary" disabled={busy}>

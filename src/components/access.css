@@ -145,3 +145,9 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.registration-terms a {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}

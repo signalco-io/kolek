@@ -34,7 +34,42 @@
       "continue": true
     },
     {
-      "src": "/(brand|developers)",
+      "src": "/contact/?",
+      "status": 308,
+      "headers": {
+        "Location": "/legal/#contact"
+      }
+    },
+    {
+      "src": "/about/?",
+      "status": 308,
+      "headers": {
+        "Location": "/developers/#about"
+      }
+    },
+    {
+      "src": "/privacy/?",
+      "status": 308,
+      "headers": {
+        "Location": "/legal/privacy-policy/"
+      }
+    },
+    {
+      "src": "/cookies/?",
+      "status": 308,
+      "headers": {
+        "Location": "/legal/cookie-policy/"
+      }
+    },
+    {
+      "src": "/terms/?",
+      "status": 308,
+      "headers": {
+        "Location": "/legal/terms-of-service/"
+      }
+    },
+    {
+      "src": "/(brand|developers|legal|legal/[^/.]+)",
       "status": 308,
       "headers": {
         "Location": "/$1/"

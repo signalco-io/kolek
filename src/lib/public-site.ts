@@ -1,14 +1,7 @@
 import type { Metadata } from "next";
 
-// A static export has no request host. Use the same origin for all discovery files.
-export const site = new URL(process.env.KOLEK_SITE_ORIGIN || "https://kolek-seven.vercel.app");
-if (
-  !["http:", "https:"].includes(site.protocol) ||
-  site.username ||
-  site.password ||
-  site.href !== `${site.origin}/`
-)
-  throw new Error("Expected a public origin for KOLEK_SITE_ORIGIN.");
+import { siteOrigin } from "./site";
+export const site = new URL(siteOrigin);
 
 export const repo = "https://github.com/signalco-io/kolek";
 export const description =

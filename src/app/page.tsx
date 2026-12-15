@@ -12,6 +12,7 @@ import {
   Menu,
   Palette,
   PanelLeft,
+  Scale,
   Search,
   Settings,
   Sparkles,
@@ -440,6 +441,10 @@ function Dashboard({
           )}
         </nav>
         <div className="bottom">
+          <a href="/legal/">
+            <Scale />
+            Legal &amp; privacy
+          </a>
           <a href="/brand/">
             <Palette />
             Brand guide
