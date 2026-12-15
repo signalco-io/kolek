@@ -53,6 +53,7 @@ const rows = {
   projects: z.strictObject({
     id,
     name,
+    groups: project.shape.groups,
     updatedAt: timestamp,
     appCount: count,
     links: project.shape.links,

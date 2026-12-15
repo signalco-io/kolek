@@ -4,6 +4,7 @@ import {
   categories,
   coverage,
   id,
+  inGroup,
   lifecycle,
   manifestPath,
   manifestsFor,
@@ -46,6 +47,7 @@ export const page = {
 };
 const criteria = {
   ...page,
+  group: name.optional().describe("Exact project group name, ignoring case."),
   projectId: id.optional().describe("ID from list_projects."),
   appId: id.optional().describe("ID from list_apps."),
   repository: repositoryName.optional().describe("Exact GitHub owner/name."),
@@ -138,6 +140,7 @@ function select(snapshot: Snapshot, f: Filter, target: "project" | "app" = "app"
   const host = f.hostname && hostname(f.hostname);
   return snapshot.projects
     .filter((p) => !f.projectId || p.id === f.projectId)
+    .filter((p) => !f.group || inGroup(p, f.group))
     .filter((p) => target !== "project" || !term || p.name.toLowerCase().includes(term))
     .filter(
       (p) => !f.repository || p.repositories?.some((r) => sameTech(r.fullName, f.repository ?? "")),
@@ -500,7 +503,7 @@ export function registerDiscovery(
   );
   register(
     "projects",
-    "Find projects by project name (query) or exact hostname on a project or app link. App filters combine on the same app. Use compact to omit app details or includeLinks for project destinations.",
+    "Find projects by group, project name (query) or exact hostname on a project or app link. App filters combine on the same app. Use compact to omit app details or includeLinks for project destinations.",
     {
       ...criteria,
       ...lookup,
@@ -511,6 +514,7 @@ export function registerDiscovery(
       select(s, f, "project").map(({ p, apps }) => ({
         id: p.id,
         name: p.name,
+        groups: p.groups,
         updatedAt: p.updatedAt,
         appCount: apps.length,
         ...(f.includeLinks ? { links: p.links ?? [] } : {}),

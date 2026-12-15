@@ -78,6 +78,64 @@ test("search, filter, switch views, theme and open the guide", async ({ page, is
   await expect(page.getByRole("heading", { name: "Brand guide" })).toBeVisible();
   await overflow();
 });
+test("group projects in bulk, combine filters and remove a group without losing projects", async ({
+  page,
+}) => {
+  const cards = page.getByRole("article");
+  const checkbox = (name: string) => page.getByRole("checkbox", { name, exact: true });
+  await button(page, "New group").press("Enter");
+  const name = page.getByLabel("Group name", { exact: true });
+  await name.fill("  Side projects  ");
+  await name.press("Enter");
+  await expect(page.getByRole("dialog").getByRole("alert")).toContainText("Select at least one");
+  await checkbox("Canopy").press("Space");
+  await checkbox("Beacon").check();
+  await button(page, "Create group").press("Enter");
+  await expect(button(page, "Side projects")).toHaveAttribute("aria-pressed", "true");
+  await expect(cards).toHaveCount(2);
+  await button(page, "Pinned").click();
+  await expect(cards).toHaveCount(1);
+  await expect(cards).toContainText("Canopy");
+  await button(page, "List view").click();
+  await button(page, "All projects").click();
+  await button(page, "Edit Canopy").click();
+  await expect(checkbox("Side projects")).toBeChecked();
+  await page.getByLabel("New group name").fill("Personal");
+  await button(page, "Save changes").click();
+  await expect(button(page, "Personal")).toBeVisible();
+  await page.reload();
+  await expect(cards).toHaveCount(6);
+  await page.getByLabel("Filter projects").fill("personal");
+  await expect(cards).toHaveCount(1);
+  await page.getByLabel("Filter projects").clear();
+  await button(page, "Ungrouped").click();
+  await expect(cards).toHaveCount(4);
+  await button(page, "Side projects").click();
+  await button(page, "Edit group").click();
+  await name.fill("PERSONAL");
+  await button(page, "Save changes").click();
+  await expect(page.getByRole("dialog").getByRole("alert")).toContainText("already exists");
+  await name.fill("Prototypes");
+  await checkbox("Mesa").check();
+  await button(page, "Save changes").click();
+  await expect(button(page, "Prototypes")).toHaveAttribute("aria-pressed", "true");
+  await expect(cards).toHaveCount(3);
+  expect(await page.evaluate(() => document.body.scrollWidth <= window.innerWidth)).toBe(true);
+  await button(page, "Edit group").click();
+  await button(page, "Delete group").click();
+  await button(page, "Delete").click();
+  await expect(cards).toHaveCount(6);
+  await expect(button(page, "Prototypes")).toHaveCount(0);
+  await button(page, "Personal").click();
+  await expect(cards).toHaveCount(1);
+  await button(page, "New project").click();
+  await expect(checkbox("Personal")).toBeChecked();
+  await page.getByLabel("Name", { exact: true }).fill("Fern");
+  await button(page, "Create project").click();
+  await expect(page.getByRole("heading", { name: "Fern" })).toBeVisible();
+  await expect(page.getByRole("main").getByText("Personal", { exact: true })).toBeVisible();
+});
+
 test("create a hierarchy, protect notes, ignore a suggestion and reload", async ({ page }) => {
   await button(page, "New project").click();
   await page.getByLabel("Name", { exact: true }).fill("Fir");

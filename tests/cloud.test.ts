@@ -89,13 +89,18 @@ test("cloud copies and Blob backups use the signed-in owner, with conditional wr
   const { request, session, blobs } = fixture();
   const first = await session("first");
   const other = await session("second");
-  const data = { ...sample, workspaceName: "Cloudberry" };
+  const data = { ...structuredClone(sample), workspaceName: "Cloudberry" };
+  data.projects[0].groups = ["Demos"];
   const create = { op: "write", inventory: inventoryVersion, version: null, data };
   assert.equal((await request({ ...create, inventory: undefined }, first)).status, 409);
   const written = await request(create, first);
   assert.equal(written.status, 200);
   const { version } = await written.json();
-  // Even a refreshed tab with the newest ETag may strip the workspace name.
+  // Even a refreshed tab with the newest ETag may strip project groups.
+  assert.equal(
+    (await request({ ...create, inventory: 4, data: sample, version }, first)).status,
+    409,
+  );
   assert.equal(
     (await request({ ...create, inventory: 3, data: sample, version }, first)).status,
     409,

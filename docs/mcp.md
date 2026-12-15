@@ -39,6 +39,8 @@ Live clients have eleven read-only tools and fourteen additional tools with edit
 
 Use `query` to match part of a name in `list_projects` or `list_apps`, ignoring case. Use `hostname` for an exact match without a scheme, port or path. For example, `{"hostname":"app.example.com","includeLinks":true}` finds projects with a matching project or app link. The app list checks only app links. Confirm the returned ID before acting.
 
+Project groups are included in project reads and context exports. Use `{"group":"Personal"}` on the project, app, technology or suggestion list to match a full group name regardless of case. Groups organize projects within a workspace. Agent access still covers the entire workspace.
+
 Use `list_apps` with a `suggestionId` to obtain the affected apps and their open keys. The project, app, technology and suggestion lists also support `repository`, `appId`, `type`, `lifecycle`, `service`, `technology`, `packageName`, `ecosystem` and `range`. App filters must match the same app. Use `lifecycle:"unspecified"` to find unclassified records. A project can document a service without assigning it to individual apps. A package without linked app IDs appears in `list_packages` only. Use `list_packages` for the full evidence before acting on a match.
 
 A stack item is an observed technology such as Next.js, Vercel or PostgreSQL. A package is a declaration in one manifest. Package names are case-sensitive and use the registry name. Filter `alias` to check an installed alias and `exactVersion` for version labels outside semver. A range uses semver and includes a setting such as `22.x` only if the entire interval qualifies. Only the explicit wildcard `*` matches an unknown version. Compare provider settings, source declarations and actual deployments independently.
@@ -49,7 +51,7 @@ Edit access adds the following tools. Every mutation requires the exact opaque `
 
 | Tool | Purpose |
 | --- | --- |
-| `create_project`, `update_project` | Create a project with optional apps, links and entries or update the supplied project fields. |
+| `create_project`, `update_project` | Create a project with optional groups, apps, links and entries or update the supplied project fields. Supplying `groups` replaces its memberships. Use `[]` to clear them. |
 | `add_app`, `update_app` | Record types, lifecycle, links, stack and findings. Each supplied array replaces that list. |
 | `update_dependency` | Change one curated technology by exact name. Send `category`, `versionLabel` or `knowledge`. |
 | `record_scan` | Store a revision, coverage, app sources and complete direct dependencies for each supplied manifest. |

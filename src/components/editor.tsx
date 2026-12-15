@@ -7,6 +7,7 @@ import {
   covers,
   type Entry,
   formatTool,
+  inGroup,
   lifecycle,
   mergeStack,
   type Project,
@@ -26,10 +27,14 @@ export type EditorState =
   | { kind: "entry"; project: Project; item?: Entry; appId?: string };
 export function Editor({
   state,
+  groups,
+  defaultGroup,
   close,
   save,
 }: {
   state: Exclude<EditorState, { kind: "service" }>;
+  groups: string[];
+  defaultGroup?: string;
   close: () => void;
   save: (value: Project | null) => Promise<void>;
 }) {
@@ -109,11 +114,18 @@ export function Editor({
           ignored: p.ignored.filter((k) => !k.startsWith(`${item?.id}/`)),
         });
       } else if (state.kind === "project") {
+        const selected = form.getAll("groups").map(String);
+        const newGroup = field("newGroup");
+        if (newGroup) {
+          const existing = groups.find((g) => g.toLowerCase() === newGroup.toLowerCase());
+          if (!existing || !selected.includes(existing)) selected.push(existing ?? newGroup);
+        }
         await save({
           ...p,
           ...art,
           ...base,
           name,
+          groups: selected.length ? selected : undefined,
           description: field("description"),
           links: readLinks(form, p?.links, now),
           cover,
@@ -227,6 +239,30 @@ export function Editor({
                     defaultValue={p?.description}
                   />
                 </label>
+                <fieldset className="member-options">
+                  <legend>Groups</legend>
+                  {groups.length > 0 && (
+                    <div>
+                      {groups.map((group) => (
+                        <label key={group}>
+                          <input
+                            type="checkbox"
+                            name="groups"
+                            value={group}
+                            defaultChecked={p ? inGroup(p, group) : group === defaultGroup}
+                          />
+                          {group}
+                        </label>
+                      ))}
+                    </div>
+                  )}
+                  <input
+                    name="newGroup"
+                    aria-label="New group name"
+                    placeholder="Add a new group (optional)"
+                    maxLength={72}
+                  />
+                </fieldset>
                 <LocationsEditor items={p?.links} />
                 <fieldset>
                   <legend>Cover</legend>

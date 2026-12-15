@@ -7,6 +7,7 @@ import {
   Copy,
   Ellipsis,
   FileText,
+  Folder,
   LayoutGrid,
   List,
   Pin,
@@ -23,6 +24,7 @@ import {
   categories,
   context,
   formatTool,
+  inGroup,
   isOpen,
   observations,
   type Project,
@@ -40,6 +42,7 @@ import type { EditorState } from "./editor";
 import { Emblem, Scenery } from "./identity";
 import { Locations, ProjectLinks } from "./locations";
 import { appUrl, projectUrl, Route, useQuery } from "./navigation";
+import { GroupBar } from "./project-groups";
 import { Packages, Repositories } from "./repositories";
 import { Rules } from "./rules";
 import { Services } from "./services";
@@ -93,7 +96,25 @@ function Tags({ tags, max = 3 }: { tags: string[]; max?: number }) {
     </span>
   );
 }
-function Card({ p, actions, list }: { p: Project; actions: Actions; list: boolean }) {
+function Memberships({ project }: { project: Project }) {
+  const names = project.groups?.join(" · ") || "Ungrouped";
+  return (
+    <small className="memberships" title={names}>
+      <Folder /> {names}
+    </small>
+  );
+}
+function Card({
+  p,
+  actions,
+  list,
+  showGroups,
+}: {
+  p: Project;
+  actions: Actions;
+  list: boolean;
+  showGroups: boolean;
+}) {
   const count = p.apps.filter((a) => appSuggestions(p, a, actions.rules).some(isOpen)).length;
   return (
     <article className="card">
@@ -116,11 +137,14 @@ function Card({ p, actions, list }: { p: Project; actions: Actions; list: boolea
             <Ellipsis />
           </button>
         </div>
-        <h2>
-          <Route className="open-card" href={projectUrl(p)}>
-            {p.name}
-          </Route>
-        </h2>
+        <div className="card-title">
+          {showGroups && <Memberships project={p} />}
+          <h2>
+            <Route className="open-card" href={projectUrl(p)}>
+              {p.name}
+            </Route>
+          </h2>
+        </div>
         <p title={p.description}>{p.description || "No description yet"}</p>
         <Tags tags={technologies(p)} />
         <div className="card-foot spread">
@@ -141,13 +165,28 @@ function Card({ p, actions, list }: { p: Project; actions: Actions; list: boolea
     </article>
   );
 }
-export function Projects({ projects, actions }: { projects: Project[]; actions: Actions }) {
+export function Projects({
+  projects,
+  actions,
+  groups,
+  group,
+  selectGroup,
+  editGroup,
+}: {
+  projects: Project[];
+  actions: Actions;
+  groups: string[];
+  group?: string;
+  selectGroup: (name?: string) => void;
+  editGroup: (name?: string) => void;
+}) {
   const [filter, setFilter] = useQuery("filter", ["All projects", "Pinned", "Needs attention"]);
   const [sort, setSort] = useQuery("sort", ["Last updated", "Name", "Apps"]);
   const [view, setView] = useQuery("view", ["grid", "list"]);
   const list = view === "list";
   const [query, filterProjects] = useState("");
   const shown = projects
+    .filter((p) => group === undefined || (group ? inGroup(p, group) : !p.groups?.length))
     .filter((p) => projectMatches(p, query))
     .filter(
       (p) =>
@@ -182,12 +221,15 @@ export function Projects({ projects, actions }: { projects: Project[]; actions: 
             <input
               type="search"
               aria-label="Filter projects"
-              placeholder="Project, app, package or service"
+              placeholder="Project, group, app or technology"
               value={query}
               onChange={(e) => filterProjects(e.target.value)}
             />
           </label>
         </div>
+      )}
+      {projects.length > 0 && (
+        <GroupBar names={groups} current={group} select={selectGroup} edit={editGroup} />
       )}
       <div className="toolbar spread">
         <div className="tabs">
@@ -238,7 +280,7 @@ export function Projects({ projects, actions }: { projects: Project[]; actions: 
       {shown.length ? (
         <div className={list ? "cards as-list" : "cards"}>
           {shown.map((p) => (
-            <Card p={p} actions={actions} list={list} key={p.id} />
+            <Card p={p} actions={actions} list={list} showGroups={groups.length > 0} key={p.id} />
           ))}
         </div>
       ) : (
@@ -818,6 +860,7 @@ export function Detail({ project: p, actions }: { project: Project; actions: Act
         </div>
       </div>
       <h1>{p.name}</h1>
+      {!!p.groups?.length && <Memberships project={p} />}
       <p>{p.description}</p>
       <small>Updated {stamp(p.updatedAt)}</small>
       <Locations items={p.links} compact />

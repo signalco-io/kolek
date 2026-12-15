@@ -23,6 +23,7 @@ import {
   type Observation,
   observation,
   type Project,
+  projectGroups,
   ruleInput,
   safe,
   screenshot,
@@ -363,10 +364,11 @@ function tools(store: Store, owner: string, write: boolean) {
   );
   change(
     "create_project",
-    "Create a project, optionally including apps and entries.",
+    "Create a project, optionally including groups, apps and entries.",
     {
       version,
       name,
+      groups: projectGroups.optional(),
       description: safe(150),
       links: locations.optional(),
       cover: z.enum(covers).optional(),
@@ -379,6 +381,7 @@ function tools(store: Store, owner: string, write: boolean) {
       const p: Project = {
         id: crypto.randomUUID(),
         name: input.name,
+        groups: input.groups,
         description: input.description,
         links: stampLinks(input.links, now),
         cover: input.cover ?? "forest",
@@ -396,19 +399,20 @@ function tools(store: Store, owner: string, write: boolean) {
   );
   change(
     "update_project",
-    "Edit only supplied project fields. Supplied links replace the list. Use environment, optional label, safe URL and/or notes for dynamic conventions. Omit timestamps.",
+    "Edit only supplied project fields. Supplied groups or links replace that list. Use environment, optional label, safe URL and/or notes for dynamic conventions. Omit timestamps.",
     {
       ...project,
       name: name.optional(),
+      groups: projectGroups.optional(),
       description: safe(150).optional(),
       links: locations.optional(),
       cover: z.enum(covers).optional(),
     },
-    (data, { projectId, name, description, cover, links }, now) => {
+    (data, { projectId, name, groups, description, cover, links }, now) => {
       const target = byId(data.projects, projectId, "Project");
       patch<Project>(
         target,
-        { name, description, cover, links: stampLinks(links, now, target.links) },
+        { name, groups, description, cover, links: stampLinks(links, now, target.links) },
         now,
       );
       return { projectId };

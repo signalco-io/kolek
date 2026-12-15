@@ -7,6 +7,7 @@
 
 Kolek keeps a project's apps, stack, infrastructure notes and decisions together. Choose **Create account** to register a passkey on a configured host, or **Sign in with passkey** to reopen your workspace. The Signalco installation uses invitations.
 
+- On **Projects**, choose **New group** to organize several projects at once. A project can belong to multiple groups, such as **Personal** and **Small projects**. Select a group to filter the list, then choose **Edit group** to rename it, change its members or delete it. Removing a group keeps all its projects.
 - Group related apps, scripts, libraries and infrastructure under one project. Add one or more repositories. Open a project’s links to visit an app or check its staging, preview and local conventions.
 - Use **Apps** to search across projects by platform, technology or finding. Each app has its own lifecycle, source path, icon, links, categorized stack, knowledge and decisions.
 - Use **Repositories** for revision history, scan dates, evidence, coverage gaps and per-scan changes. The oldest checks appear first. Choose **Plan a scan** for a [read-only project or workspace review](docs/mcp.md#plan-a-scan). **Technologies** groups stack items by name and version. Switch to **Packages** for direct declarations, dependency scope, requested versions and lockfile evidence. Filter by version evidence to find unresolved versions or workspace packages.
