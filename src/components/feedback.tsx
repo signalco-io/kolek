@@ -3,10 +3,10 @@
 import { Megaphone, X } from "lucide-react";
 import Script from "next/script";
 import { useEffect, useState } from "react";
+import { hostedOrigin } from "../lib/site";
 
 // Public install code for Signalco / Kolek. A self-hosted copy must not
 // connect to our review project or send our reviewers its page context.
-const origin = "https://kolek-seven.vercel.app";
 const project = "dxKa0D2pQqdJ5T1XWH5fH";
 const src =
   "https://uier.io/toolbar/5ba684e4e04d5f217c4364da996a4bc2c27c2982524377cf3435f423502d9c05.js";
@@ -17,7 +17,7 @@ export function Feedback() {
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
-    setEnabled(window.location.origin === origin);
+    setEnabled(window.location.origin === hostedOrigin);
   }, []);
 
   if (!enabled) return null;

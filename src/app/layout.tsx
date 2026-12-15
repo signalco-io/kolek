@@ -1,12 +1,14 @@
 import { GeistSans } from "geist/font/sans";
 import type { Metadata } from "next";
+import { siteOrigin } from "../lib/site";
 import "./base.css";
 
 export const metadata: Metadata = {
+  metadataBase: siteOrigin,
+  alternates: { canonical: "/" },
   title: { default: "Kolek · Projects", template: "%s · Kolek" },
   description:
     "Keep your apps, stack and project knowledge together. Open-source software inventory for people and AI agents.",
-  metadataBase: new URL(process.env.KOLEK_SITE_ORIGIN || "https://kolek-seven.vercel.app"),
   openGraph: {
     images: [{ url: "/brand/mark.png", width: 512, height: 512, alt: "Kolek" }],
   },

@@ -988,11 +988,10 @@ button:disabled {
   height: 15px;
   vertical-align: -3px;
 }
-.access footer {
-  color: var(--muted);
-  font-size: 13px;
-  word-spacing: 3px;
-  text-align: center;
+.registration-terms a {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 .app-line {
   display: flex;

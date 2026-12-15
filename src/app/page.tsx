@@ -13,13 +13,14 @@ import {
   Menu,
   Palette,
   PanelLeft,
+  Scale,
   Search,
   Sparkles,
   X,
 } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { Access } from "../components/access";
+import { Access, AccessFooter } from "../components/access";
 import { AppDetail } from "../components/app-detail";
 import { Appearance } from "../components/appearance";
 import { Dialog } from "../components/dialog";
@@ -170,7 +171,14 @@ export default function Home() {
   }
   if (!remote)
     return (
-      <Suspense fallback={<p role="status">Opening your workspace…</p>}>
+      <Suspense
+        fallback={
+          <>
+            <p role="status">Opening your workspace…</p>
+            <AccessFooter />
+          </>
+        }
+      >
         <Access
           load={load}
           loading={loading}
@@ -435,6 +443,10 @@ function Dashboard({
           )}
         </nav>
         <div className="bottom">
+          <a href="/legal/">
+            <Scale />
+            Legal &amp; privacy
+          </a>
           <a href="/brand/">
             <Palette />
             Brand guide

@@ -3,10 +3,15 @@ import type { Metadata } from "next";
 import { Appearance } from "../../components/appearance";
 import { Feedback } from "../../components/feedback";
 import { Logo, Scenery } from "../../components/identity";
+import { LegalLinks } from "../../components/legal-links";
 import { covers } from "../../lib/catalog";
 import "./brand.css";
 
-export const metadata: Metadata = { title: "Brand guide" };
+export const metadata: Metadata = {
+  title: "Brand guide",
+  description: "Download Kolek marks and project covers and explore the colors and typography.",
+  alternates: { canonical: "/brand/" },
+};
 const palette = [
   ["Ember", "#ED542B"],
   ["Ink", "#1D1D1B"],
@@ -105,6 +110,9 @@ export default function Brand() {
           ))}
         </div>
       </section>
+      <footer className="public-links">
+        <LegalLinks />
+      </footer>
     </main>
   );
 }

@@ -5,6 +5,11 @@
   "buildCommand": "pnpm build",
   "outputDirectory": "out",
   "trailingSlash": true,
+  "redirects": [
+    { "source": "/privacy/", "destination": "/legal/privacy-policy/", "permanent": true },
+    { "source": "/cookies/", "destination": "/legal/cookie-policy/", "permanent": true },
+    { "source": "/terms/", "destination": "/legal/terms-of-service/", "permanent": true }
+  ],
   "headers": [
     {
       "source": "/(.*)",
