@@ -8,6 +8,7 @@ import {
   repositoryName,
   serviceInput,
   snapshotSchema,
+  suggestionCategory,
   suggestionKey,
   tool,
 } from "../src/lib/catalog.ts";
@@ -175,6 +176,7 @@ export const snapshotAppOutput = z.strictObject({
 });
 export const previewOutput = z.strictObject({
   version,
+  category: suggestionCategory,
   ...paging,
   existingId: id.optional(),
   truncated: z.boolean(),

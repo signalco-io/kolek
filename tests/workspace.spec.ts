@@ -8,6 +8,23 @@ const account = (page: Page) => page.getByRole("link", { name: "Account", exact:
 test.beforeEach(async ({ page }, info) => {
   let data = structuredClone(sample);
   if (info.title.startsWith("create a hierarchy")) data.projects = [];
+  if (info.title.startsWith("suggestion categories")) {
+    const updatedAt = data.projects[0].updatedAt;
+    data.projects[0].links = [
+      { environment: "Production", url: "https://garden.example/", updatedAt },
+    ];
+    data.rules = (["security-low", "security-high", "security-medium"] as const).map(
+      (category) => ({
+        id: category,
+        category,
+        title: `Review ${category} advisory`,
+        technology: "Next.js",
+        range: "*",
+        body: "Verify the affected version.",
+        updatedAt,
+      }),
+    );
+  }
   if (info.title.startsWith("review")) {
     const p = data.projects[0];
     p.completed = [
@@ -407,6 +424,61 @@ test("project shortcuts, environment notes and customized agent prompts", async 
   await expect(production).toHaveCount(1);
   expect(await page.locator("body").evaluate((el) => el.scrollWidth <= innerWidth)).toBe(true);
 });
+test("suggestion categories prioritize open security matches and retain per-app decisions", async ({
+  page,
+}) => {
+  const card = page.getByRole("article").filter({ hasText: "Canopy" });
+  const badges = card.locator(".suggestion-badge");
+  const labels = ["High", "Medium", "Low", "Improvement", "Good practice"];
+  await expect(badges).toContainText(labels);
+  await expect(card.getByRole("img", { name: /Security · High · 1 app/ })).toBeVisible();
+  for (const theme of ["light", "dark"]) {
+    await page.getByLabel("Theme", { exact: true }).selectOption(theme);
+    const colors = await badges.evaluateAll((items) =>
+      items.map((item) => getComputedStyle(item).color),
+    );
+    expect(new Set(colors).size).toBe(5);
+  }
+  await button(page, "List view").click();
+  await expect(badges.first()).toBeVisible();
+  await expect(badges).toContainText(labels);
+  expect(await card.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await card.getByRole("link", { name: "Canopy", exact: true }).click();
+  const link = page.getByRole("link", { name: /Garden · 5 open suggestions/ });
+  await expect(link.locator(".suggestion-badge")).toContainText(labels);
+  await link.click();
+  const groupBadges = page.locator(".rule-head .suggestion-badge");
+  await expect(groupBadges).toHaveText([
+    "Security · High",
+    "Security · Medium",
+    "Security · Low",
+    "Improvement",
+    "Good practice",
+  ]);
+  await page.getByLabel("Filter by category").selectOption("security-high");
+  await expect(groupBadges).toHaveText(["Security · High"]);
+  await button(page, "Ignore").click();
+  await expect(groupBadges).toHaveCount(0);
+  await page.goto("/");
+  await expect(badges).toHaveCount(4);
+  await expect(badges.first()).toContainText(labels[1]);
+  await page.goto("/?section=Suggestions");
+  await button(page, "Manage rules").click();
+  const category = page.getByLabel("Category for Review security-high advisory");
+  await category.selectOption("good-practice");
+  await expect(category).toHaveValue("good-practice");
+  await button(page, "Close dialog").click();
+  await button(page, "Ignored").click();
+  await page.reload();
+  await expect(groupBadges).toHaveText(["Good practice"]);
+  await button(page, "Restore").click();
+  await expect(groupBadges).toHaveCount(0);
+  await page.goto("/");
+  await expect(badges).toHaveCount(4);
+  await expect(badges.last().locator("b")).toHaveText("1");
+  await page.goto("/?section=Apps");
+  await expect(link.locator('[data-category="good-practice"] b')).toHaveText("2");
+});
 test("grouped technology and suggestion views keep decisions per app", async ({ page }) => {
   await page.goto("/?section=Technologies");
   const pg = page.locator(".tech-group").filter({ hasText: "PostgreSQL" });
@@ -418,12 +490,15 @@ test("grouped technology and suggestion views keep decisions per app", async ({ 
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Title").fill("Plan storage checks");
   await dialog.getByLabel("Recommendation").fill("Review pool size.");
+  await expect(dialog.getByLabel("Category")).toHaveValue("improvement");
+  await dialog.getByLabel("Category").selectOption("security-medium");
   await dialog.getByLabel("Technology").fill("PostgreSQL");
   await dialog.getByLabel("Version range").fill(">=17");
   await expect(dialog).toContainText("4 matching apps");
   await button(page, "Create suggestion").click();
   const group = page.locator(".rule-group").filter({ hasText: "Plan storage checks" });
   await expect(group).toHaveCount(1);
+  await expect(group.locator(".suggestion-badge")).toHaveText("Security · Medium");
   const search = page.getByLabel("Filter suggestions");
   await search.fill("Canopy");
   await expect(group.getByRole("button", { name: "Ignore" })).toHaveCount(2);

@@ -1,7 +1,16 @@
 import { Plus } from "lucide-react";
 import { useState } from "react";
-import { applies, duplicateRule, type Project, ruleInput, technologies } from "../lib/catalog";
+import {
+  applies,
+  duplicateRule,
+  type Project,
+  type Rule,
+  ruleInput,
+  suggestionCategory,
+  technologies,
+} from "../lib/catalog";
 import { Dialog } from "./dialog";
+import { CategoryOptions } from "./suggestion-badges";
 import type { Actions } from "./views";
 export function Rules({ projects, actions }: { projects: Project[]; actions: Actions }) {
   const rules = actions.rules ?? [];
@@ -32,10 +41,26 @@ export function Rules({ projects, actions }: { projects: Project[]; actions: Act
     versions("*");
     host("");
   }
+  async function updateRule(id: string, changes: Partial<Pick<Rule, "category" | "archived">>) {
+    setBusy(true);
+    setError("");
+    try {
+      await actions.saveRules(
+        rules.map((item) =>
+          item.id === id ? { ...item, ...changes, updatedAt: new Date().toISOString() } : item,
+        ),
+      );
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not save.");
+    } finally {
+      setBusy(false);
+    }
+  }
   async function save(form: FormData) {
     const proposal = ruleInput.safeParse({
       ...filter,
       title: form.get("title"),
+      category: form.get("category"),
       body: form.get("body"),
       source: form.get("source") || undefined,
     });
@@ -80,44 +105,36 @@ export function Rules({ projects, actions }: { projects: Project[]; actions: Act
                 are preserved.
               </p>
               {rules.map((r) => (
-                <div key={r.id} className="spread">
-                  <div className="grow">
-                    <strong>{r.title}</strong>
-                    <small>
-                      {r.ecosystem && `${r.ecosystem} · `}
-                      {r.technology} {r.range}
-                      {r.requires && ` · ${r.requires}`}
-                    </small>
-                    <p>{r.body}</p>
-                  </div>
-                  <button
-                    className="button"
-                    type="button"
-                    disabled={busy}
-                    onClick={async () => {
-                      setBusy(true);
-                      setError("");
-                      try {
-                        await actions.saveRules(
-                          rules.map((item) =>
-                            item.id === r.id
-                              ? {
-                                  ...item,
-                                  updatedAt: new Date().toISOString(),
-                                  archived: !item.archived,
-                                }
-                              : item,
-                          ),
-                        );
-                      } catch (e) {
-                        setError(e instanceof Error ? e.message : "Could not save.");
-                      } finally {
-                        setBusy(false);
+                <div key={r.id} className="grow">
+                  <strong>{r.title}</strong>
+                  <small>
+                    {r.ecosystem && `${r.ecosystem} · `}
+                    {r.technology} {r.range}
+                    {r.requires && ` · ${r.requires}`}
+                  </small>
+                  <p>{r.body}</p>
+                  <div className="spread rule-controls">
+                    <select
+                      aria-label={`Category for ${r.title}`}
+                      disabled={busy}
+                      value={r.category}
+                      onChange={(e) =>
+                        void updateRule(r.id, {
+                          category: suggestionCategory.parse(e.target.value),
+                        })
                       }
-                    }}
-                  >
-                    {r.archived ? "Resume" : "Pause"}
-                  </button>
+                    >
+                      <CategoryOptions />
+                    </select>
+                    <button
+                      className="button"
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void updateRule(r.id, { archived: !r.archived })}
+                    >
+                      {r.archived ? "Resume" : "Pause"}
+                    </button>
+                  </div>
                 </div>
               ))}
             </>
@@ -146,6 +163,12 @@ export function Rules({ projects, actions }: { projects: Project[]; actions: Act
                   rows={3}
                   placeholder="What should change and how can someone verify it?"
                 />
+              </label>
+              <label>
+                Category
+                <select name="category" defaultValue="improvement">
+                  <CategoryOptions />
+                </select>
               </label>
               <label>
                 Match

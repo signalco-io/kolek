@@ -74,15 +74,22 @@ test("stdio exposes ten read-only tools and re-reads only the selected snapshot"
   });
   assert.equal(conflict.isError, true);
   const first = suggestions(data.projects[0])[0];
+  const improvements = () =>
+    client.callTool({ name: "list_suggestions", arguments: { category: "improvement" } });
+  assert.match(JSON.stringify((await improvements()).content), /Cache Components/);
   assert.ok(JSON.stringify((await read()).content).includes(first.title));
   data.projects[0].ignored.push(first.key);
   await update();
   assert.ok(!JSON.stringify((await read()).content).includes(first.title));
+  const remaining = (await improvements()).structuredContent;
+  assert.ok(remaining && typeof remaining === "object" && "total" in remaining);
+  assert.equal(remaining.total, 0);
   const app = await client.callTool({
     name: "get_app",
     arguments: { projectId: "forest", appId: "forest-app-0" },
   });
   assert.match(JSON.stringify(app.content), /Garden/);
+  assert.match(JSON.stringify(app.content), /good-practice/);
   assert.doesNotMatch(JSON.stringify(app.content), /Field guide|Preview access|Cache Components/);
   const missing = await client.callTool({ name: "get_project", arguments: { id: "missing" } });
   assert.equal(missing.isError, true);

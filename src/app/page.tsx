@@ -31,6 +31,7 @@ import { appUrl, projectUrl, Route, visit } from "../components/navigation";
 import { GroupEditor } from "../components/project-groups";
 import { Repositories } from "../components/repositories";
 import { ServiceEditor, Services } from "../components/services";
+import { describeCounts } from "../components/suggestion-badges";
 import {
   type Actions,
   Apps,
@@ -49,6 +50,7 @@ import {
   isOpen,
   type Project,
   projectMatches,
+  suggestionCounts,
   suggestions,
 } from "../lib/catalog";
 import {
@@ -247,12 +249,11 @@ function Dashboard({
   const [drawer, setDrawer] = useState(false);
   const [problem, setProblem] = useState("");
   const pinned = data.projects.filter((p) => p.pinned);
-  const count = new Set(
-    data.projects
-      .flatMap((p) => suggestions(p, data.rules))
-      .filter(isOpen)
-      .map((s) => s.id),
-  ).size;
+  const counts = suggestionCounts(
+    data.projects.flatMap((p) => suggestions(p, data.rules)).filter(isOpen),
+    "id",
+  );
+  const count = counts.reduce((total, item) => total + item.count, 0);
   useEffect(() => {
     document.title = `${app?.name ?? current?.name ?? section} · Kolek`;
   }, [app, current, section]);
@@ -425,7 +426,11 @@ function Dashboard({
               >
                 <Icon />
                 {key}
-                {key === "Suggestions" && count > 0 && <span className="badge">{count}</span>}
+                {key === "Suggestions" && count > 0 && (
+                  <span className="badge" title={describeCounts(counts, "suggestion")}>
+                    {count}
+                  </span>
+                )}
               </Route>
             );
           })}

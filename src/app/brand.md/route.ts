@@ -6,6 +6,8 @@ export function GET() {
 
 Use the original K mark and Geist Sans wordmark. Keep one vertical stroke of clear space around the K. Use the mark alone for small icons.
 
+Pair suggestion labels with icons. Use blue for improvements, teal for good practices and purple, amber and red for low, medium and high security levels.
+
 [SVG mark](${site}brand/mark.svg) · [PNG mark](${site}brand/mark.png) · [Colors, typography and project covers](${site}brand/) · [Kolek](${site})
 `,
     { headers: { "Content-Type": "text/markdown; charset=utf-8" } },
