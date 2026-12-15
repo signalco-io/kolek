@@ -7,7 +7,7 @@ import {
   verifyRegistrationResponse,
 } from "@simplewebauthn/server";
 import { z } from "zod";
-import { catalog } from "../src/lib/catalog.ts";
+import { catalog, inventoryVersion } from "../src/lib/catalog.ts";
 import { invitations, issue, list, manage, revoke } from "./agents.ts";
 import { digest, maxCatalogBytes, Problem, random, type Store } from "./store.ts";
 
@@ -253,8 +253,8 @@ export async function cloud(
     }
     if (cmd.op === "write") {
       // Older clients strip inventory data on read, even after refreshing the ETag.
-      if (cmd.inventory !== 3)
-        throw new Problem(409, "Reload Kolek before saving to preserve app details.");
+      if (cmd.inventory !== inventoryVersion)
+        throw new Problem(409, "Reload Kolek before saving to preserve workspace details.");
       if (Buffer.byteLength(JSON.stringify(cmd.data)) > maxCatalogBytes)
         throw new Problem(413, "The workspace exceeds 3.5 MiB.");
       const record = {

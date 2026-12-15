@@ -36,6 +36,8 @@ The server uses [Vercel OIDC](https://vercel.com/docs/oidc/azure) and a producti
 
 ## Inventory persistence
 
+The workspace name is optional. Existing catalogs display **My workspace** until renamed in **Account**. Cloud and file backups include saved names. Restoring an older backup without a name keeps the current one. Agent context exports omit the workspace name.
+
 The live MCP tools and browser use the same validated catalog. A workspace read is a Cosmos point read. A write compares the last ETag, validates the complete result and replaces that single item. A stale browser must reload before saving when the inventory contract changes. Unmentioned manifest paths keep their evidence. Scans store at most 12 summaries per repository and one current copy of each manifest.
 
 Catalogs of at least 384 KiB are stored as gzip-compressed JSON in a base64 field. The encoded payload must fit within 1,900 KiB. Thumbnails can exhaust this budget before the uncompressed limit. A rejected update leaves the last save intact. Smaller and older plain JSON records are still readable. Blob and file backups contain the uncompressed catalog. They include private source identifiers, notes and decisions. Agent context exports use a separate schema and omit artwork and closed suggestions.

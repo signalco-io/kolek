@@ -5,7 +5,6 @@ import {
   BookOpen,
   Boxes,
   ChevronRight,
-  ChevronsUpDown,
   Cloud,
   FolderClosed,
   GitBranch,
@@ -14,6 +13,7 @@ import {
   Palette,
   PanelLeft,
   Search,
+  Settings,
   Sparkles,
   X,
 } from "lucide-react";
@@ -38,10 +38,11 @@ import {
   Suggestions,
   Technologies,
 } from "../components/views";
-import { Workspace } from "../components/workspace";
+import { defaultWorkspaceName, Workspace } from "../components/workspace";
 import {
   type Catalog,
   catalog,
+  inventoryVersion,
   isOpen,
   type Project,
   projectMatches,
@@ -68,7 +69,8 @@ const sections = {
   Suggestions: Sparkles,
 };
 type Section = keyof typeof sections;
-type Modal = "workspace" | "search" | EditorState | null;
+type Modal = "search" | EditorState | null;
+const settingsUrl = "/?section=Settings";
 const git = "https://github.com/signalco-io/kolek";
 
 function SearchProjects({
@@ -214,8 +216,13 @@ function Dashboard({
   const data = remote.data;
   const params = useSearchParams();
   const raw = params.get("section");
-  const section = raw && Object.hasOwn(sections, raw) ? (raw as Section) : "Projects";
   const projectId = params.get("project");
+  const section =
+    raw === "Settings" && !preview && !projectId
+      ? "Settings"
+      : raw && Object.hasOwn(sections, raw)
+        ? (raw as Section)
+        : "Projects";
   const [dialog, setModal] = useState<Modal>(null);
   const [saving, setSaving] = useState(false);
   const writing = useRef(false);
@@ -248,7 +255,7 @@ function Dashboard({
   // Refresh after switching back from an agent or another tab. Never refresh
   // under an editor or apply a response that raced a newer write.
   useEffect(() => {
-    if (preview || saving || modal) return;
+    if (preview || saving || modal || section === "Settings") return;
     let active = true;
     async function refresh() {
       try {
@@ -265,7 +272,7 @@ function Dashboard({
       window.removeEventListener("focus", refresh);
       window.removeEventListener("pageshow", refresh);
     };
-  }, [modal, preview, saving, send, remote.version]);
+  }, [modal, preview, saving, send, remote.version, section]);
   useEffect(() => {
     function back() {
       setModal(null);
@@ -309,7 +316,7 @@ function Dashboard({
     try {
       const result = await send({
         op: "write",
-        inventory: 3,
+        inventory: inventoryVersion,
         version: remote.version,
         data: checked.data,
       });
@@ -357,10 +364,10 @@ function Dashboard({
       }
     },
   };
-  const settings = () => {
-    setDrawer(false);
-    if (preview) logout();
-    else setModal("workspace");
+  const settingsProps = {
+    href: settingsUrl,
+    "aria-current": section === "Settings" ? ("page" as const) : undefined,
+    onClick: () => setDrawer(false),
   };
   return (
     <div
@@ -444,14 +451,24 @@ function Dashboard({
             GitHub
             <ArrowUpRight className="end" />
           </a>
-          <button className="account" type="button" onClick={settings}>
-            <Cloud />
-            <span>
-              {preview ? "Exit preview" : "My workspace"}
-              <small>{preview ? "Read-only examples" : "Account & MCP"}</small>
-            </span>
-            <ChevronsUpDown className="end" />
-          </button>
+          {preview ? (
+            <button className="account" type="button" onClick={logout}>
+              <Cloud />
+              <span>
+                Exit preview
+                <small>Read-only examples</small>
+              </span>
+            </button>
+          ) : (
+            <Route className="account" {...settingsProps}>
+              <Cloud />
+              <span className="truncate" title={data.workspaceName}>
+                {data.workspaceName ?? defaultWorkspaceName}
+                <small>Account & MCP</small>
+              </span>
+              <Settings className="end" />
+            </Route>
+          )}
         </div>
       </aside>
       <div className="stage" inert={drawer}>
@@ -481,10 +498,16 @@ function Dashboard({
           </Route>
           <ChevronRight />
           <strong className="truncate">{app?.name ?? current?.name ?? section}</strong>
-          <button type="button" className="status" onClick={settings}>
-            <i />
-            {preview ? "Preview" : saving ? "Saving…" : "Account"}
-          </button>
+          {preview ? (
+            <button type="button" className="status" onClick={logout}>
+              <i /> Preview
+            </button>
+          ) : (
+            <Route className="status" {...settingsProps}>
+              <i />
+              {saving ? "Saving…" : "Account"}
+            </Route>
+          )}
           <Feedback />
           <Appearance />
         </header>
@@ -502,6 +525,14 @@ function Dashboard({
             </p>
           ) : current ? (
             <Detail key={current.id} actions={actions} project={current} />
+          ) : section === "Settings" ? (
+            <Workspace
+              remote={remote}
+              request={send}
+              logout={logout}
+              save={persist}
+              saving={saving}
+            />
           ) : section === "Projects" ? (
             <Projects projects={data.projects} actions={actions} />
           ) : section === "Apps" ? (
@@ -520,19 +551,6 @@ function Dashboard({
         </main>
       </div>
       {modal === "search" && <SearchProjects data={data} open={open} close={close} />}
-      {modal === "workspace" && (
-        <Workspace
-          remote={remote}
-          request={send}
-          logout={logout}
-          replace={async (d) => {
-            await persist(d);
-            close();
-            visit("/", true);
-          }}
-          close={close}
-        />
-      )}
       {modal &&
         typeof modal === "object" &&
         (modal.kind === "service" ? (

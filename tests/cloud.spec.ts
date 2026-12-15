@@ -65,12 +65,13 @@ test("register a virtual passkey, save automatically, back up, sign out, sign in
   });
   await page.goto(origin);
   const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const account = page.getByRole("link", { name: "Account", exact: true });
   await expect(page.getByRole("article")).toHaveCount(0);
   await page.getByRole("link", { name: "Create account" }).click();
   await page.getByLabel("Invitation code").fill(invite);
   await button("Create passkey").click();
   await expect(page.getByRole("article")).toHaveCount(preload ? 6 : 0);
-  await button("Account").click();
+  await account.click();
   await button("Manage MCP access").click();
   await page.getByLabel("Agent name").fill("Test agent");
   await button("Create read-only token").click();
@@ -84,15 +85,18 @@ test("register a virtual passkey, save automatically, back up, sign out, sign in
   if (preload) await expect(authenticate(store, seed, enrollment)).rejects.toThrow();
   if (!preload) {
     expect([...docs.values()].some((d) => d.id === "catalog")).toBe(false);
-    await button("Close dialog").click();
+    await page.goBack();
     await button("New project").click();
     await page.getByLabel("Name", { exact: true }).fill("Private project");
     await button("Create project").click();
     await expect(page.getByRole("heading", { name: "Private project" })).toBeVisible();
     await page.reload();
     await expect(page.getByRole("heading", { name: "Private project" })).toBeVisible();
-    await button("Account").click();
+    await account.click();
   }
+  await page.getByLabel("Workspace name").fill("Cloudberry");
+  await button("Save name").click();
+  await expect(page.getByText("Workspace name saved.")).toBeVisible();
   await button("Back up to cloud").click();
   await button("Confirm backup").click();
   await expect(page.getByText("The saved cloud copy is backed up.")).toBeVisible();
@@ -106,7 +110,8 @@ test("register a virtual passkey, save automatically, back up, sign out, sign in
   await page.getByRole("link", { name: "Sign in", exact: true }).click();
   await button("Sign in with passkey").click();
   await expect(page.getByRole("article")).toHaveCount(preload ? 6 : 1);
-  await button("Account").click();
+  await account.click();
+  await expect(page.getByLabel("Workspace name")).toHaveValue("Cloudberry");
   await button("Load backup").click();
   await expect(button("Replace workspace")).toBeVisible();
 });
