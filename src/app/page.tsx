@@ -170,15 +170,13 @@ export default function Home() {
   }
   if (!remote)
     return (
-      <Suspense fallback={<p role="status">Opening your workspace…</p>}>
-        <Access
-          load={load}
-          loading={loading}
-          registration={registration}
-          problem={problem}
-          preview={process.env.NEXT_PUBLIC_KOLEK_CLOUD === "enabled" ? undefined : preview}
-        />
-      </Suspense>
+      <Access
+        load={load}
+        loading={loading}
+        registration={registration}
+        problem={problem}
+        preview={process.env.NEXT_PUBLIC_KOLEK_CLOUD === "enabled" ? undefined : preview}
+      />
     );
   return (
     <Suspense fallback={<p role="status">Opening your workspace…</p>}>

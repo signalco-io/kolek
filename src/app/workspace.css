@@ -908,8 +908,7 @@ input[hidden] {
   width: 30px;
   height: 30px;
 }
-.suggestion a:hover,
-.access a:hover {
+.suggestion a:hover {
   text-decoration: underline;
 }
 .suggestion a {
@@ -925,74 +924,6 @@ button:disabled {
 [data-preview] .suggestion .button,
 [data-preview] .detail .inline button:not(:last-child) {
   display: none;
-}
-.access {
-  display: flex;
-  flex-direction: column;
-  min-height: 100dvh;
-  background: var(--side);
-  padding: clamp(16px, 3vw, 40px);
-  gap: 32px;
-}
-.access-top {
-  margin: 0 auto;
-  width: 100%;
-  max-width: 1440px;
-}
-.access main {
-  width: min(100%, 424px);
-  padding: 0;
-  background: var(--paper);
-  border: 1px solid var(--line);
-  overflow: hidden;
-  border-radius: 20px;
-  box-shadow:
-    0 12px 40px -20px #21180424,
-    var(--shadow);
-}
-.access-art {
-  aspect-ratio: 2.9;
-}
-.access-content {
-  padding: clamp(22px, 6vw, 36px);
-  display: grid;
-  gap: 14px;
-}
-.access h1 {
-  font-size: 28px;
-}
-.access form {
-  margin-top: 8px;
-  gap: 20px;
-}
-.access .button {
-  min-height: 44px;
-  font-size: 14px;
-  border-radius: 10px;
-}
-.auth-switch {
-  padding-top: 6px;
-  font-size: 13px;
-  color: var(--muted);
-  text-align: center;
-}
-.auth-switch a {
-  color: var(--ink);
-  font-weight: 560;
-}
-.auth-switch a:hover {
-  color: var(--hint);
-}
-.auth-switch svg {
-  width: 15px;
-  height: 15px;
-  vertical-align: -3px;
-}
-.access footer {
-  color: var(--muted);
-  font-size: 13px;
-  word-spacing: 3px;
-  text-align: center;
 }
 .app-line {
   display: flex;
@@ -1266,17 +1197,6 @@ button:disabled {
 }
 .heading .inline {
   flex-wrap: wrap;
-}
-.access-ai {
-  display: flex;
-  justify-content: center;
-  padding: 0 20px 24px;
-}
-.access-ai .agent-prompt {
-  width: 100%;
-  border: 0;
-  box-shadow: none;
-  background: var(--side);
 }
 .dialog-content a:not(.button) {
   color: var(--hint);

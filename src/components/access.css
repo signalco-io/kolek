@@ -1,0 +1,147 @@
+.access-panel {
+  min-width: 0;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  overflow: hidden;
+  border-radius: 20px;
+  box-shadow:
+    0 12px 40px -20px #21180424,
+    var(--shadow);
+}
+.access-art {
+  aspect-ratio: 2.9;
+}
+.access-content {
+  padding: clamp(22px, 6vw, 36px);
+  display: grid;
+  gap: 14px;
+}
+.access-panel h2 {
+  font-size: 26px;
+}
+.access-panel form {
+  margin-top: 8px;
+  gap: 20px;
+}
+.access-panel .button {
+  min-height: 44px;
+  font-size: 14px;
+  border-radius: 10px;
+}
+.auth-switch {
+  padding-top: 6px;
+  font-size: 13px;
+  color: var(--muted);
+  text-align: center;
+}
+.auth-switch a {
+  color: var(--ink);
+  font-weight: 560;
+}
+.auth-switch a:hover {
+  color: var(--hint);
+}
+.auth-switch svg {
+  width: 15px;
+  height: 15px;
+  vertical-align: -3px;
+}
+.access-ai {
+  display: flex;
+  justify-content: center;
+  padding: 0 20px 24px;
+}
+.access-ai .agent-prompt {
+  width: 100%;
+  border: 0;
+  box-shadow: none;
+  background: var(--side);
+}
+.landing {
+  width: min(100%, 1080px);
+  margin: auto;
+  padding: clamp(36px, 5vw, 76px) 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(330px, 38%);
+  align-items: center;
+  gap: clamp(48px, 6vw, 80px);
+}
+.landing-intro h1 {
+  font-size: clamp(44px, 5vw, 68px);
+  text-wrap: balance;
+  line-height: 1.04;
+  letter-spacing: -0.055em;
+}
+.landing-intro p {
+  margin-top: 22px;
+  font-size: clamp(17px, 1.5vw, 19px);
+  max-width: 49ch;
+  text-wrap: pretty;
+}
+.landing-links {
+  display: flex;
+  gap: 4px 24px;
+  flex-wrap: wrap;
+  margin-top: 22px;
+}
+.landing-links a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--secondary);
+  min-height: 40px;
+  font-weight: 550;
+}
+.landing-links a:first-child,
+.landing-features a {
+  color: var(--hint);
+}
+.landing-links a:hover,
+.landing-features a,
+.auth-switch a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.landing-features {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(28px, 4vw, 54px);
+  padding-top: clamp(28px, 4vw, 46px);
+  border-top: 1px solid var(--line);
+}
+.landing-features h2 {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  font-size: 17px;
+  letter-spacing: -0.02em;
+  margin-bottom: 10px;
+}
+.landing-features svg {
+  color: var(--hint);
+}
+.landing-features p {
+  text-wrap: pretty;
+}
+@media (max-width: 800px) {
+  .landing {
+    width: min(100%, 465px);
+    grid-template-columns: minmax(0, 1fr);
+    gap: 32px;
+    padding-block: 28px 42px;
+  }
+  .landing-intro h1 {
+    font-size: clamp(36px, 9.5vw, 46px);
+  }
+  .landing-intro p {
+    margin-top: 15px;
+    font-size: 16px;
+  }
+  .landing-links {
+    margin-top: 10px;
+  }
+  .landing-features {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

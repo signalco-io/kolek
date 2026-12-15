@@ -1,0 +1,70 @@
+.public-page {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  padding-inline: clamp(18px, 5vw, 72px);
+  background: var(--side);
+}
+.public-top,
+.public-footer {
+  display: flex;
+  align-items: center;
+  width: min(100%, 1120px);
+  margin-inline: auto;
+  font-size: 14px;
+}
+.public-top {
+  justify-content: space-between;
+  height: auto;
+  min-height: 88px;
+  padding: 18px 0;
+  border-bottom: 0;
+}
+.public-top > a {
+  display: inline-flex;
+}
+.public-top .inline a,
+.public-footer a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  gap: 6px;
+}
+.public-top .inline a {
+  font-weight: 520;
+  margin-right: 10px;
+}
+.public-top .inline svg {
+  width: 17px;
+  height: 17px;
+}
+.public-footer {
+  flex-wrap: wrap;
+  gap: 4px 24px;
+  border-top: 1px solid var(--line);
+  padding-block: 14px 20px;
+  font-size: 13px;
+  color: var(--secondary);
+}
+.public-top .inline a:hover,
+.public-footer a:hover {
+  color: var(--hint);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+@media (max-width: 600px) {
+  .public-top {
+    min-height: 64px;
+    padding-block: 12px;
+    font-size: 13px;
+  }
+  .public-top .inline {
+    gap: 2px;
+  }
+  .public-top .inline a {
+    margin-right: 6px;
+  }
+  .public-footer {
+    gap: 2px 16px;
+  }
+}
