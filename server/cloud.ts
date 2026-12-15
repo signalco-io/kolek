@@ -47,7 +47,12 @@ const action = z.discriminatedUnion("op", [
   }),
   z.object({ op: z.literal("read") }),
   z.object({ op: z.literal("logout") }),
-  z.object({ op: z.literal("write"), version: version.nullable(), data: catalog }),
+  z.object({
+    op: z.literal("write"),
+    inventory: z.literal(2).optional(),
+    version: version.nullable(),
+    data: catalog,
+  }),
   z.object({ op: z.literal("backup"), version }),
   z.object({ op: z.literal("restore") }),
 ]);
@@ -247,6 +252,9 @@ export async function cloud(
       return json({ data });
     }
     if (cmd.op === "write") {
+      // Older clients strip stack metadata on read, even after refreshing the ETag.
+      if (!cmd.inventory)
+        throw new Problem(409, "Reload Kolek before saving to preserve app details.");
       const record = {
         ownerId,
         id: "catalog",

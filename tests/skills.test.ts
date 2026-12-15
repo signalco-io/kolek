@@ -15,6 +15,7 @@ test("inventory resolves monorepo locks and omits scripts, URL versions, hidden 
   await file(
     "apps/site/package.json",
     JSON.stringify({
+      packageManager: "pnpm@11.2.3+sha512.abcdef",
       scripts: { build: "sensitive" },
       dependencies: { next: "^16", react: "^19", private: "https://sensitive.test" },
     }),
@@ -24,11 +25,14 @@ test("inventory resolves monorepo locks and omits scripts, URL versions, hidden 
     "---\nimporters:\n  .: {packageManagerDependencies: {}}\n---\nimporters:\n  apps/site:\n    dependencies:\n      next:\n        version: 16.5.1(react@19.3.1)\n",
   );
   await file("apps/site/favicon.png", "");
+  await file("apps/site/manifest.ts", "sensitive");
   await file("Pulumi.yaml", "sensitive");
   await file(".env", "sensitive");
   await symlink(join(dir, "apps"), join(dir, "linked"));
   const report = scan(dir);
   assert.equal(report.manifests.length, 1);
+  assert.deepEqual(report.manifests[0].manager, { name: "pnpm", version: "11.2.3", pinned: true });
+  assert.deepEqual(report.evidence, ["apps/site/manifest.ts", "pnpm-lock.yaml"]);
   assert.deepEqual(
     report.manifests[0].packages?.map((pkg) => pkg.version),
     ["16.5.1", "", ""],

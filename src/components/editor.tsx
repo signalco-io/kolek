@@ -7,16 +7,19 @@ import {
   covers,
   type Entry,
   formatTool,
+  mergeStack,
   type Project,
   parseStack,
 } from "../lib/catalog";
 import { Dialog } from "./dialog";
 import { Scenery } from "./identity";
+import { FindingsEditor, readFindings } from "./observations";
 
 export type EditorState =
   | { kind: "project"; project?: Project }
   | { kind: "app"; project: Project; item?: App }
-  | { kind: "entry"; project: Project; item?: Entry };
+  | { kind: "dependency"; project: Project; item: App; index: number }
+  | { kind: "entry"; project: Project; item?: Entry; appId?: string };
 export function Editor({
   state,
   close,
@@ -28,10 +31,13 @@ export function Editor({
 }) {
   const p = state.project;
   const item = state.kind === "project" ? state.project : state.item;
-  const label = { project: "project", app: "app", entry: "entry" }[state.kind];
+  const label = { project: "project", app: "app", entry: "entry", dependency: "dependency" }[
+    state.kind
+  ];
   const [cover, setCover] = useState(p?.cover ?? "forest");
   const [confirm, setConfirm] = useState(false);
   const app = state.kind === "app" ? state.item : undefined;
+  const dep = state.kind === "dependency" ? state.item.stack[state.index] : undefined;
   const note = state.kind === "entry" ? state.item : undefined;
   const [error, setError] = useState("");
   const linked = app && p?.entries.some((e) => e.appId === app.id);
@@ -46,7 +52,25 @@ export function Editor({
     const name = field("name");
     const base = { id: item?.id ?? crypto.randomUUID(), updatedAt: now };
     try {
-      if (confirm) {
+      if (state.kind === "dependency" && p && dep) {
+        const updated = {
+          ...dep,
+          version: field("version"),
+          category: field("group") || undefined,
+          knowledge: readFindings(form, dep.knowledge, now),
+          updatedAt: now,
+        };
+        const changed = {
+          ...state.item,
+          updatedAt: now,
+          stack: state.item.stack.map((t, i) => (i === state.index ? updated : t)),
+        };
+        await save({
+          ...p,
+          updatedAt: now,
+          apps: p.apps.map((a) => (a.id === changed.id ? changed : a)),
+        });
+      } else if (confirm) {
         if (state.kind === "project") {
           await save(null);
           return;
@@ -76,7 +100,22 @@ export function Editor({
           ignored: p?.ignored ?? [],
         });
       } else if (state.kind === "app" && p) {
-        const next = { ...base, name, stack: parseStack(field("stack")) };
+        const types = Array.from(
+          new Set(
+            field("types")
+              .split(",")
+              .map((t) => t.trim())
+              .filter(Boolean),
+          ),
+        );
+        const stack = mergeStack(app?.stack ?? [], parseStack(field("stack")), now);
+        const next = {
+          ...base,
+          name,
+          types,
+          knowledge: readFindings(form, app?.knowledge, now),
+          stack,
+        };
         await save({
           ...p,
           updatedAt: now,
@@ -112,7 +151,21 @@ export function Editor({
           submit(new FormData(event.currentTarget));
         }}
       >
-        {confirm ? (
+        {dep ? (
+          <>
+            <strong>{dep.name}</strong>
+            <label>
+              Version
+              <input name="version" maxLength={48} defaultValue={dep.version} />
+            </label>
+            <label>
+              Category
+              <input name="group" maxLength={72} defaultValue={dep.category} />
+            </label>
+            <FindingsEditor items={dep.knowledge} />
+            <small>Keep credentials and private links out of observations.</small>
+          </>
+        ) : confirm ? (
           <p>
             Delete <strong>{note?.title ?? app?.name ?? p?.name}</strong>
             {state.kind === "project" ? " and its apps and knowledge" : ""} from your workspace?{" "}
@@ -184,17 +237,31 @@ export function Editor({
               </>
             )}
             {state.kind === "app" && (
-              <label>
-                Technologies and versions
-                <input
-                  name="stack"
-                  defaultValue={app?.stack.map(formatTool).join(", ")}
-                  placeholder="Next.js@16.5.1, React@19.3.1, Vercel"
-                />
-                <small>
-                  Separate technologies with commas. Include @version to match suggestions.
-                </small>
-              </label>
+              <>
+                <label>
+                  App types
+                  <input
+                    name="types"
+                    defaultValue={app?.types?.join(", ")}
+                    placeholder="Web app, mobile, iOS, Windows…"
+                  />
+                  <small>Separate platforms and app types with commas.</small>
+                </label>
+                <label>
+                  Technologies and versions
+                  <textarea
+                    rows={4}
+                    name="stack"
+                    defaultValue={app?.stack.map(formatTool).join(", ")}
+                    placeholder="Next.js@16.5.1, React@19.3.1, Vercel"
+                  />
+                  <small>
+                    Separate items with commas. Removing or renaming an item also removes its
+                    observations.
+                  </small>
+                </label>
+                <FindingsEditor items={app?.knowledge} />
+              </>
             )}
             {state.kind === "entry" && (
               <>
@@ -209,7 +276,7 @@ export function Editor({
                   </label>
                   <label>
                     Scope
-                    <select name="appId" defaultValue={note?.appId ?? ""}>
+                    <select name="appId" defaultValue={note?.appId ?? state.appId ?? ""}>
                       <option value="">Entire project</option>
                       {p?.apps.map((a) => (
                         <option key={a.id} value={a.id}>
@@ -236,7 +303,7 @@ export function Editor({
         )}
         {error && <p role="alert">{error}</p>}
         <div className="actions">
-          {item && !confirm && (
+          {item && !dep && !confirm && (
             <button
               type="button"
               className="icon danger"

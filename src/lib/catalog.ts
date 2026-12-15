@@ -20,8 +20,31 @@ export const safe = (max: number) =>
 export const name = safe(72).pipe(z.string().min(1, "Enter a name."));
 export const id = z.string().regex(/^[\w-]{1,60}$/);
 const dated = { id, updatedAt: z.iso.datetime() };
-export const tool = z.object({ name, version: safe(48) });
-const app = z.object({ ...dated, name, stack: z.array(tool).max(64) });
+// App classifications, stack groups and findings come from the inventory.
+// They are deliberately open-ended so agents can describe new platforms and features.
+export const labels = z.array(name).max(12);
+export const observation = z.object({
+  title: name,
+  body: safe(1200).pipe(z.string().min(1)),
+  source: safe(250).pipe(z.string().min(1)),
+  updatedAt: z.iso.datetime(),
+});
+export type Observation = z.infer<typeof observation>;
+const knowledge = z.array(observation).max(32).optional();
+export const tool = z.object({
+  name,
+  version: safe(48),
+  category: name.optional(),
+  knowledge,
+  updatedAt: z.iso.datetime().optional(),
+});
+const app = z.object({
+  ...dated,
+  name,
+  types: labels.optional(),
+  knowledge,
+  stack: z.array(tool).max(64),
+});
 const entry = z.object({
   ...dated,
   category: z.enum(categories),
@@ -144,6 +167,22 @@ export type Entry = z.infer<typeof entry>;
 export type Catalog = z.infer<typeof catalog>;
 export type Tool = z.infer<typeof tool>;
 
+// Replace the selected stack while keeping observations on retained packages.
+export function mergeStack(previous: Tool[], incoming: Tool[], now: string) {
+  return incoming.map((next) => {
+    const old = previous.find((item) => item.name.toLowerCase() === next.name.toLowerCase());
+    const merged = { ...old, ...next };
+    if (
+      old &&
+      old.name === merged.name &&
+      old.version === merged.version &&
+      old.category === merged.category &&
+      old.knowledge === merged.knowledge
+    )
+      return old;
+    return { ...merged, updatedAt: now };
+  });
+}
 export function parseStack(text: string): Tool[] {
   if (credentials.test(text)) throw new Error("Remove credentials from the technology list.");
   return text
@@ -187,29 +226,38 @@ const rules = [
     body: "Test the largest image at mobile and desktop widths. Compare delivered bytes before and after adding responsive sources.",
   },
 ];
+export function appSuggestions(p: Project, a: App) {
+  return rules
+    .filter(
+      (r) =>
+        p.completed?.some((c) => c.key === `${a.id}/${r.id}`) ||
+        a.stack.some(
+          (t) =>
+            t.name.toLowerCase() === r.technology.toLowerCase() && satisfies(t.version, r.range),
+        ),
+    )
+    .map((rule) => {
+      const key = `${a.id}/${rule.id}`;
+      const completed = p.completed?.find((c) => c.key === key);
+      return {
+        ...rule,
+        key,
+        appId: a.id,
+        app: a.name,
+        ignored: p.ignored.includes(key),
+        ...(completed ? { completed } : {}),
+      };
+    });
+}
 export function suggestions(p: Project) {
-  return p.apps.flatMap((a) =>
-    rules
-      .filter(
-        (r) =>
-          p.completed?.some((c) => c.key === `${a.id}/${r.id}`) ||
-          a.stack.some(
-            (t) =>
-              t.name.toLowerCase() === r.technology.toLowerCase() && satisfies(t.version, r.range),
-          ),
-      )
-      .map((rule) => {
-        const key = `${a.id}/${rule.id}`;
-        const completed = p.completed?.find((c) => c.key === key);
-        return {
-          ...rule,
-          key,
-          app: a.name,
-          ignored: p.ignored.includes(key),
-          ...(completed ? { completed } : {}),
-        };
-      }),
-  );
+  return p.apps.flatMap((a) => appSuggestions(p, a));
+}
+export function appContext(p: Project, a: App) {
+  return {
+    ...a,
+    entries: p.entries.filter((e) => e.appId === a.id),
+    suggestions: appSuggestions(p, a).filter(isOpen),
+  };
 }
 export function isOpen(s: ReturnType<typeof suggestions>[number]) {
   return !s.ignored && !s.completed;
@@ -239,6 +287,7 @@ const exportedSuggestion = z.object({
   body: safe(4000),
   key: safe(250),
   app: name,
+  appId: id.optional(),
   ignored: z.literal(false),
 });
 export const snapshotSchema = z.object({

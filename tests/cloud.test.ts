@@ -48,16 +48,27 @@ test("wrong origin, expired sessions, disabled registration and missing auth fai
   assert.equal((await request({ op: "read" })).status, 401);
   const expired = await session("owner", Date.now() - 1);
   assert.equal((await request({ op: "read" }, expired)).status, 401);
-  assert.equal((await request({ op: "write", data: sample, version: null }, expired)).status, 401);
+  assert.equal(
+    (await request({ op: "write", inventory: 2, data: sample, version: null }, expired)).status,
+    401,
+  );
 });
 test("credentials and oversized data cannot reach the catalog", async () => {
   const { request, session, docs } = fixture();
   const token = await session("first");
   const data = structuredClone(sample);
   data.projects[0].entries[0].body = "password: dummy";
-  assert.equal((await request({ op: "write", version: null, data }, token)).status, 400);
   assert.equal(
-    (await request({ op: "write", version: null, data: "x".repeat(1024 * 1024) }, token)).status,
+    (await request({ op: "write", inventory: 2, version: null, data }, token)).status,
+    400,
+  );
+  assert.equal(
+    (
+      await request(
+        { op: "write", inventory: 2, version: null, data: "x".repeat(1024 * 1024) },
+        token,
+      )
+    ).status,
     413,
   );
   assert.equal(docs.size, 1);
@@ -66,7 +77,8 @@ test("cloud copies and Blob backups use the signed-in owner, with conditional wr
   const { request, session, blobs } = fixture();
   const first = await session("first");
   const other = await session("second");
-  const create = { op: "write", version: null, data: sample };
+  const create = { op: "write", inventory: 2, version: null, data: sample };
+  assert.equal((await request({ ...create, inventory: undefined }, first)).status, 409);
   const written = await request(create, first);
   assert.equal(written.status, 200);
   const { version } = await written.json();
@@ -126,7 +138,7 @@ test("an editor open in another tab cannot write after switching accounts", asyn
   const b = await session("second");
   const { sessionId } = await (await request({ op: "read" }, a)).json();
   assert(sessionId && sessionId !== a);
-  const write = { op: "write", version: null, data: sample };
+  const write = { op: "write", inventory: 2, version: null, data: sample };
   assert.equal((await request(write, b, origin, "enabled", sessionId)).status, 401);
   assert.equal((await request({ ...write, version: "*" }, b)).status, 400);
   assert.equal((await (await request({ op: "read" }, b)).json()).data, null);

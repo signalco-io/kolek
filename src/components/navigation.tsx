@@ -5,10 +5,13 @@ import type { Project } from "../lib/catalog";
 export function projectUrl(p: Project) {
   return `/?project=${encodeURIComponent(p.id)}`;
 }
+export function appUrl(p: Project, id: string) {
+  return `${projectUrl(p)}&app=${id}`;
+}
 export function visit(href: string, replace = false, scroll = true) {
   if (location.pathname + location.search !== href) {
     if (replace) history.replaceState(null, "", href);
-    else history.pushState(/[?&](app|entry)=/.test(href) ? { kolekDetail: true } : null, "", href);
+    else history.pushState(/[?&]entry=/.test(href) ? { kolekDetail: true } : null, "", href);
   }
   if (scroll) window.scrollTo(0, 0);
 }
