@@ -40,6 +40,7 @@ test("HTTP discovery, revocation, expiry and isolation", async (t) => {
   const { client, call } = await connect(token);
   t.after(() => client.close());
   assert.deepEqual((await client.listTools()).tools.map((t) => t.name).sort(), [
+    "get_app",
     "get_project",
     "list_projects",
   ]);
@@ -80,7 +81,7 @@ test("versioned edits through the SDK preserve ignored decisions and reject inva
   const token = await issue("write");
   const { client, call } = await connect(token);
   t.after(() => client.close());
-  assert.equal((await client.listTools()).tools.length, 10);
+  assert.equal((await client.listTools()).tools.length, 12);
   const get = () => call("get_project", { projectId: p.id });
   const initial = await get();
   assert.equal(
@@ -234,4 +235,63 @@ test("artwork is bounded, revocable and excluded from agent context", async (t) 
     favicon: true,
     screenshot: false,
   });
+});
+
+test("app readings isolate decisions, preserve observations and validate evidence", async (t) => {
+  const { store, owner, connect, issue } = fixture();
+  const data = structuredClone(sample);
+  const project = data.projects[0],
+    [a, b] = project.apps;
+  b.stack = structuredClone(a.stack);
+  project.ignored.push(suggestions(project)[0].key);
+  await store.create({ id: "catalog", ownerId: owner, data });
+  const { client, call } = await connect(await issue("write"));
+  t.after(() => client.close());
+  const ids = { projectId: project.id, appId: a.id };
+  const read = () => call("get_app", ids);
+  const initial = await read();
+  assert.equal(initial.app.suggestions.length, 1);
+  assert.deepEqual(initial.app.entries, []);
+  const sibling = await call("get_app", { ...ids, appId: b.id });
+  assert.equal(sibling.app.suggestions.length, 2);
+  await call(
+    "complete_suggestion",
+    {
+      ...ids,
+      key: sibling.app.suggestions[0].key,
+      summary: "Checked",
+      verification: "Ran tests",
+      version: initial.version,
+    },
+    true,
+  );
+  const item = { title: "Rendering", body: "Streams public feed", source: "src/feed.tsx" };
+  const args = { ...ids, name: "Next.js", category: "Framework", version: initial.version };
+  await call(
+    "update_dependency",
+    { ...args, knowledge: [{ ...item, source: "password: xyz" }] },
+    true,
+  );
+  await call(
+    "update_dependency",
+    { ...args, knowledge: [{ ...item, updatedAt: a.updatedAt }] },
+    true,
+  );
+  const update = await call("update_dependency", { ...args, knowledge: [item] });
+  await call("update_dependency", { ...args, versionLabel: "17" }, true);
+  await call("update_app", {
+    ...ids,
+    version: update.version,
+    types: ["Web app", "Tablet"],
+    knowledge: [item],
+    stack: [{ name: "Next.js", version: "16.5.2" }],
+  });
+  const { app } = await read();
+  assert.deepEqual(app.types, ["Web app", "Tablet"]);
+  assert.equal(app.knowledge[0].source, item.source);
+  assert.equal(app.stack[0].category, "Framework");
+  assert.equal(app.stack[0].knowledge[0].updatedAt, update.updatedAt);
+  assert.equal(app.stack[0].version, "16.5.2");
+  assert.deepEqual(app.suggestions, []);
+  assert.deepEqual((await call("get_app", { ...ids, appId: b.id })).app, sibling.app);
 });

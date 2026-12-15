@@ -79,12 +79,15 @@ test("create a hierarchy, protect notes, ignore a suggestion and reload", async 
   await expect(page.getByRole("dialog").getByRole("alert")).toContainText("Remove credentials");
   await page.getByLabel("Details").fill("Request viewer access");
   await button(page, "Create entry").click();
+  await page.getByRole("link", { name: /Store · 1 open suggestion/ }).click();
   await button(page, "Ignore").click();
   await expect(page.getByText("No open suggestions.")).toBeVisible();
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Fir" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Store" })).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem("kolek.workspace.v1"))).toBeNull();
+  await page.locator(".app-tabs").getByText("Knowledge").click();
   await expect(page.getByText("Request viewer access")).toBeVisible();
+  await page.locator(".app-tabs").getByText("Suggestions").click();
   await expect(page.getByText("No open suggestions.")).toBeVisible();
   await button(page, "Ignored").click();
   await expect(button(page, "Restore")).toBeVisible();
@@ -149,10 +152,10 @@ test("deep links, history, icons and app details", async ({ page }) => {
   await button(page, "Pinned").click();
   await link.click();
   await expect(page).toHaveURL(/project=forest$/);
-  await page.getByRole("link", { name: /^Garden Next/ }).click();
-  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.locator(".app-line .row").first().click();
+  await expect(page).toHaveURL(/app=forest-app-0$/);
   await page.reload();
-  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Garden" })).toBeVisible();
   await page.goBack();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.goBack();
@@ -180,4 +183,39 @@ test("conflicting changes keep the draft visible without overwriting newer edits
   await expect(page.getByLabel("Name", { exact: true })).toHaveValue("My unsaved draft");
   await page.reload();
   await expect(button(page, "Edit Newer name")).toBeVisible();
+});
+
+test("app classifications, sourced findings and stack edits survive reload", async ({ page }) => {
+  await page.goto("/?project=forest&app=forest-app-0");
+  const next = page.locator("details").filter({ hasText: "Next.js" });
+  await next.locator("summary").click();
+  await next.getByText("Edit dependency").click();
+  await page.getByLabel("Category").fill("Rendering");
+  await button(page, "Add observation").click();
+  await page.getByLabel("Topic").fill("Route strategy");
+  await page.getByLabel("Finding").fill("Streams the public feed");
+  await page.getByLabel("Source").fill("src/feed.tsx");
+  await button(page, "Save changes").click();
+  await expect(page.getByRole("heading", { name: "Rendering" })).toBeVisible();
+  await button(page, "Edit app").click();
+  await page.getByLabel(/App types/).fill("Web app, Tablet");
+  const input = page.getByPlaceholder(/Next.js@/);
+  await input.fill((await input.inputValue()).replace("16.5.1", "16.5.2"));
+  await button(page, "Save changes").click();
+  await expect(page.getByText("Tablet")).toBeVisible();
+  await page.reload();
+  await expect(next.locator("code")).toHaveText("16.5.2");
+  await next.locator("summary").click();
+  await expect(next).toContainText("Streams the public feed");
+  await expect(next).toContainText("src/feed.tsx");
+  await page.goto("/?section=Apps");
+  await page.getByLabel("App type").selectOption("Tablet");
+  await expect(page.locator(".app-line")).toHaveCount(1);
+  await page.reload();
+  await expect(page.getByLabel("App type")).toHaveValue("Tablet");
+  await page.getByLabel("Search apps").fill("Streams the public feed");
+  await expect(page.locator(".app-line")).toContainText("Garden");
+  expect(await page.locator("body").evaluate((el) => el.scrollWidth <= window.innerWidth)).toBe(
+    true,
+  );
 });

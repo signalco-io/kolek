@@ -3,6 +3,7 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 import { z } from "zod";
 import {
   type App,
+  appContext,
   type Catalog,
   catalog,
   categories,
@@ -12,7 +13,11 @@ import {
   evidence,
   favicon,
   id,
+  labels,
+  mergeStack,
   name,
+  type Observation,
+  observation,
   type Project,
   safe,
   screenshot,
@@ -36,8 +41,36 @@ const fields = {
   body: safe(4000).pipe(z.string().min(1)),
 };
 const entry = z.strictObject(fields);
-const stack = z.array(tool.strict()).max(64);
-const app = z.strictObject({ name, stack, entries: z.array(entry).optional() });
+const finding = observation.omit({ updatedAt: true }).strict();
+const findings = z.array(finding).max(32);
+const metadata = { types: labels.optional(), knowledge: findings.optional() };
+const dependency = tool
+  .omit({ updatedAt: true, knowledge: true })
+  .extend({ knowledge: findings.optional() })
+  .strict();
+const stack = z.array(dependency).max(64);
+const app = z.strictObject({ name, stack, ...metadata, entries: z.array(entry).optional() });
+function stamp(findings: z.infer<typeof finding>[] | undefined, now: string, old?: Observation[]) {
+  return findings?.map(
+    (f) =>
+      old?.find(
+        (item) => item.title === f.title && item.body === f.body && item.source === f.source,
+      ) ?? { ...f, updatedAt: now },
+  );
+}
+function observedStack(previous: App["stack"], items: z.infer<typeof stack>, now: string) {
+  return mergeStack(
+    previous,
+    items.map(({ knowledge, ...fields }) => {
+      const prior = previous.find((d) => d.name.toLowerCase() === fields.name.toLowerCase());
+      return {
+        ...fields,
+        ...(knowledge ? { knowledge: stamp(knowledge, now, prior?.knowledge) } : {}),
+      };
+    }),
+    now,
+  );
+}
 const project = { projectId: id, version };
 
 function reply(value: unknown, isError = false) {
@@ -66,7 +99,14 @@ function insertEntry(
 }
 function insertApp(p: Project, data: z.infer<typeof app>, updatedAt: string) {
   const appId = crypto.randomUUID();
-  p.apps.push({ id: appId, name: data.name, stack: data.stack, updatedAt });
+  p.apps.push({
+    id: appId,
+    name: data.name,
+    stack: observedStack([], data.stack, updatedAt),
+    types: data.types,
+    knowledge: stamp(data.knowledge, updatedAt),
+    updatedAt,
+  });
   for (const e of data.entries ?? []) insertEntry(p, e, appId, updatedAt);
   return appId;
 }
@@ -107,7 +147,7 @@ function tools(store: Store, owner: string, write: boolean) {
             id,
             name,
             updatedAt,
-            apps: apps.map(({ id, name }) => ({ id, name })),
+            apps: apps.map(({ id, name, types }) => ({ id, name, types })),
           })),
         };
       }),
@@ -128,6 +168,20 @@ function tools(store: Store, owner: string, write: boolean) {
           project: context(p),
           artwork: { favicon: !!p.favicon, screenshot: !!p.screenshot },
         };
+      }),
+  );
+  server.registerTool(
+    "get_app",
+    {
+      description: `Read a single app, classifications, stack findings, app notes and open suggestions. ${notes}`,
+      inputSchema: z.strictObject({ projectId: id, appId: id }),
+      annotations: readonly,
+    },
+    async ({ projectId, appId }) =>
+      safely(async () => {
+        const { data, version } = await read();
+        const p = byId(data.projects, projectId, "Project");
+        return { version, projectId, app: appContext(p, byId(p.apps, appId, "App")) };
       }),
   );
   if (!write) return server;
@@ -225,13 +279,20 @@ function tools(store: Store, owner: string, write: boolean) {
   change(
     "complete_suggestion",
     "Close one open suggestion only after completing and validating the work. Supply its exact key, what changed and the checks that passed.",
-    { ...project, key: suggestionKey, summary: evidence, verification: evidence },
-    (data, { projectId, key, summary, verification }, now) => {
+    {
+      ...project,
+      appId: id.optional(),
+      key: suggestionKey,
+      summary: evidence,
+      verification: evidence,
+    },
+    (data, { projectId, appId, key, summary, verification }, now) => {
       const p = byId(data.projects, projectId, "Project");
-      if (!context(p).suggestions.some((s) => s.key === key)) throw missing("Open suggestion");
+      if (!context(p).suggestions.some((s) => s.key === key && (!appId || s.appId === appId)))
+        throw missing("Open suggestion");
       p.completed ??= [];
       p.completed.push({ key, summary, verification, completedAt: now });
-      return { projectId, key };
+      return { projectId, appId: key.split("/")[0], key };
     },
   );
   change(
@@ -263,11 +324,47 @@ function tools(store: Store, owner: string, write: boolean) {
   );
   change(
     "update_app",
-    "Rename an app or replace its stack. Include all retained technologies when supplying stack.",
-    { ...project, appId: id, name: name.optional(), stack: stack.optional() },
-    (data, { projectId, appId, name, stack }, now) => {
+    "Edit only supplied fields. Types, knowledge and stack arrays replace the corresponding lists. Supply title, body and source for findings, omit timestamps. Omitted metadata on retained dependencies is preserved.",
+    { ...project, appId: id, name: name.optional(), ...metadata, stack: stack.optional() },
+    (data, { projectId, appId, name, stack, types, knowledge }, now) => {
       const p = byId(data.projects, projectId, "Project");
-      patch<App>(byId(p.apps, appId, "App"), { name, stack }, now);
+      const target = byId(p.apps, appId, "App");
+      patch<App>(
+        target,
+        {
+          name,
+          types,
+          knowledge: stamp(knowledge, now, target.knowledge),
+          stack: stack ? observedStack(target.stack, stack, now) : undefined,
+        },
+        now,
+      );
+      return { projectId, appId };
+    },
+  );
+  change(
+    "update_dependency",
+    "Update a single existing app dependency by exact name. Include all retained findings if replacing knowledge. Omit timestamps.",
+    {
+      ...project,
+      appId: id,
+      name,
+      category: name.optional(),
+      versionLabel: safe(48).optional(),
+      knowledge: findings.optional(),
+    },
+    (data, { projectId, appId, name, category, versionLabel, knowledge }, now) => {
+      const project = byId(data.projects, projectId, "Project");
+      const target = byId(project.apps, appId, "App");
+      const matches = target.stack.filter((t) => t.name === name);
+      if (matches.length !== 1) throw new Problem(400, "Expected one matching dependency.");
+      const item = matches[0];
+      patch<App["stack"][number]>(
+        item,
+        { version: versionLabel, category, knowledge: stamp(knowledge, now, item.knowledge) },
+        now,
+      );
+      target.updatedAt = now;
       return { projectId, appId };
     },
   );

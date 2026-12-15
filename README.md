@@ -7,10 +7,11 @@
 
 Kolek keeps a project's apps, stack, infrastructure notes and decisions together. Choose **Create account** to register a passkey on a configured host, or **Sign in with passkey** to reopen your workspace. The Signalco installation uses invitations.
 
-- Add one project for a product and an app for each website, service or client.
+- Group related apps in a project. Use **Apps** to search across projects and filter by any classification in the inventory. An app can have several, such as Mobile and iOS.
+- Open an app to review its stack by category, scoped notes and suggestions. Expand a dependency to edit its version, category and sourced observations. **Edit app** lets you change classifications, the stack list and app-wide findings. Categories and observations are free text, so agents can describe new framework features as they appear.
 - Record observed versions, for example `Next.js@16.5.1, React@19.3.1, Vercel`. Search **Technologies** to find every app using a package.
 - Keep design decisions, prompts, skills and infrastructure access procedures at the project or app level. Each project, app and entry records its last update.
-- Use **Suggestions** to review built-in version rules across projects. Ignoring a suggestion affects only that app and rule. Restore it from **Ignored**. Review agent results and verification in **Completed**, where you can reopen an item.
+- Use the **Suggestions** tab on an app or review all apps together in the sidebar. Ignoring a suggestion affects only that app and rule. Restore it from **Ignored**. Review agent results and verification in **Completed**, where you can reopen an item.
 - Connect an agent to [live MCP](docs/mcp.md) with read-only or edit access. Use the [Kolek skills](docs/mcp.md#agent-skills) to inventory an app, set project artwork and complete suggestions. You can also copy project context or export a snapshot.
 
 ## Where your data lives

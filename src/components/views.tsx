@@ -18,6 +18,8 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import {
+  type App,
+  appSuggestions,
   context,
   formatTool,
   isOpen,
@@ -27,7 +29,7 @@ import {
 } from "../lib/catalog";
 import type { EditorState } from "./editor";
 import { Emblem, Scenery } from "./identity";
-import { projectUrl, Route, useQuery } from "./navigation";
+import { appUrl, projectUrl, Route, useQuery } from "./navigation";
 import { Technology } from "./technology";
 
 export type Actions = {
@@ -35,7 +37,7 @@ export type Actions = {
   update: (project: Project) => void;
 };
 
-function stamp(date: string) {
+export function stamp(date: string) {
   return (
     <time dateTime={date} title={new Date(date).toISOString()}>
       {new Date(date).toLocaleDateString("en-US", {
@@ -89,7 +91,7 @@ function Tags({ tags, max = 3 }: { tags: string[]; max?: number }) {
   );
 }
 function Card({ p, actions }: { p: Project; actions: Actions }) {
-  const count = suggestions(p).filter(isOpen).length;
+  const count = p.apps.filter((a) => appSuggestions(p, a).some(isOpen)).length;
   return (
     <article className="card">
       <div className="cover">
@@ -123,7 +125,7 @@ function Card({ p, actions }: { p: Project; actions: Actions }) {
           {count > 0 ? (
             <span className="attention">
               <Sparkles />
-              {count} {count === 1 ? "suggestion" : "suggestions"}
+              {count} {count === 1 ? "app needs review" : "apps need review"}
             </span>
           ) : (
             stamp(p.updatedAt)
@@ -249,7 +251,7 @@ export function Knowledge({ projects, detail = false }: { projects: Project[]; d
               className="row"
               key={e.id}
               scroll={false}
-              href={`${projectUrl(p)}&entry=${e.id}`}
+              href={`${e.appId ? `${appUrl(p, e.appId)}&tab=Knowledge` : projectUrl(p)}&entry=${e.id}`}
             >
               <FileText />
               <span className="grow">
@@ -275,21 +277,22 @@ export function Knowledge({ projects, detail = false }: { projects: Project[]; d
 export function Suggestions({
   projects,
   actions,
-  detail = false,
+  appId,
 }: {
   projects: Project[];
   actions: Actions;
-  detail?: boolean;
+  appId?: string;
 }) {
   const tabs = ["Open", "Completed", "Ignored"];
   const [status, setStatus] = useQuery("status", tabs);
   const ignored = status === "Ignored";
   const list = projects
     .flatMap((p) => suggestions(p).map((s) => ({ p, s })))
+    .filter(({ s }) => !appId || s.appId === appId)
     .filter(({ s }) => (status === "Completed" ? !!s.completed : ignored ? s.ignored : isOpen(s)));
   return (
     <>
-      {!detail && <Head title="Suggestions" />}
+      {!appId && <Head title="Suggestions" />}
       <div className="tabs">
         {tabs.map((tab) => (
           <button
@@ -309,7 +312,16 @@ export function Suggestions({
               {s.completed ? <Check /> : <Sparkles />}
               <div className="grow">
                 <small>
-                  <Route href={projectUrl(p)}>{p.name}</Route> / {s.app} · {s.technology} {s.range}
+                  {!appId && (
+                    <>
+                      <Route href={projectUrl(p)}>{p.name}</Route> /{" "}
+                      <Route href={`${appUrl(p, s.appId)}&tab=Suggestions&status=${status}`}>
+                        {s.app}
+                      </Route>{" "}
+                      ·{" "}
+                    </>
+                  )}
+                  {s.technology} {s.range}
                 </small>
                 <strong>{s.title}</strong>
                 {s.completed ? (
@@ -355,12 +367,116 @@ export function Suggestions({
   );
 }
 
+function AppRow({ p, a, showProject = false }: { p: Project; a: App; showProject?: boolean }) {
+  const open = appSuggestions(p, a).filter(isOpen).length;
+  return (
+    <div className="app-line">
+      <Route className="row" href={appUrl(p, a.id)}>
+        {showProject ? <Emblem cover={p.cover} favicon={p.favicon} /> : <Boxes />}
+        <span className="grow">
+          <strong>{a.name}</strong>
+          {(showProject || !!a.types?.length) && (
+            <small>{[...(showProject ? [p.name] : []), ...(a.types ?? [])].join(" · ")}</small>
+          )}
+          <Tags tags={a.stack.map(formatTool)} />
+        </span>
+        {stamp(a.updatedAt)}
+        <ChevronRight />
+      </Route>
+      {open > 0 && (
+        <Route
+          className="app-count"
+          href={`${appUrl(p, a.id)}&tab=Suggestions`}
+          aria-label={`${a.name} · ${open} open ${open === 1 ? "suggestion" : "suggestions"}`}
+        >
+          <Sparkles />
+          {open}
+        </Route>
+      )}
+    </div>
+  );
+}
+
+export function Apps({ projects }: { projects: Project[] }) {
+  const all = projects.flatMap((p) => p.apps.map((a) => ({ p, a })));
+  const types = Array.from(new Set(all.flatMap(({ a }) => a.types ?? []))).sort();
+  const [type, setType] = useQuery("type", ["", ...types]);
+  const [term, setTerm] = useState("");
+  const items = all
+    .filter(
+      ({ a, p }) =>
+        (!type || a.types?.includes(type)) &&
+        [
+          p.name,
+          a.name,
+          ...(a.types ?? []),
+          ...(a.knowledge ?? []).flatMap((f) => [f.title, f.body]),
+          ...a.stack.flatMap((t) => [
+            t.name,
+            t.version,
+            t.category,
+            ...(t.knowledge ?? []).flatMap((f) => [f.title, f.body]),
+          ]),
+        ]
+          .join(" ")
+          .toLowerCase()
+          .includes(term.trim().toLowerCase()),
+    )
+    .sort((x, y) => x.p.name.localeCompare(y.p.name) || x.a.name.localeCompare(y.a.name));
+  return (
+    <>
+      <Head title="Apps" />
+      <div className="app-filter">
+        <label className="search-field">
+          <Search />
+          <input
+            placeholder="Search apps, stack and findings"
+            aria-label="Search apps"
+            value={term}
+            onChange={(e) => setTerm(e.target.value)}
+          />
+        </label>
+        {types.length > 0 && (
+          <select value={type} aria-label="App type" onChange={(e) => setType(e.target.value)}>
+            <option value="">All types</option>
+            {types.map((t) => (
+              <option key={t} value={t}>
+                {t}
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
+      {items.length ? (
+        <div className="rows">
+          {items.map(({ p, a }) => (
+            <AppRow p={p} a={a} key={a.id} showProject />
+          ))}
+        </div>
+      ) : (
+        <Empty>{all.length ? "No matching apps." : "Open a project to add an app."}</Empty>
+      )}
+    </>
+  );
+}
+
 export function Technologies({ projects }: { projects: Project[] }) {
   const [term, setTerm] = useState("");
   const items = projects
     .flatMap((p) => p.apps.flatMap((a) => a.stack.map((t) => ({ p, a, t }))))
     .filter(({ t, p, a }) =>
-      [t.name, t.version, p.name, a.name].join(" ").toLowerCase().includes(term.toLowerCase()),
+      [
+        t.name,
+        t.version,
+        t.category,
+        p.name,
+        a.name,
+        ...(a.types ?? []),
+        ...(t.knowledge ?? []).flatMap((f) => [f.title, f.body]),
+      ]
+        .join(" ")
+        .toLowerCase()
+        .includes(term.toLowerCase()),
     )
     .sort((a, b) => a.t.name.localeCompare(b.t.name));
   return (
@@ -378,17 +494,17 @@ export function Technologies({ projects }: { projects: Project[] }) {
       {items.length ? (
         <div className="rows">
           {items.map(({ p, a, t }, i) => (
-            <Route className="row" key={a.id + t.name + String(i)} href={projectUrl(p)}>
+            <Route className="row" key={a.id + t.name + String(i)} href={appUrl(p, a.id)}>
               <Technology name={t.name} />
               <span className="grow">
                 <strong>
                   {t.name} {t.version}
                 </strong>
                 <small>
-                  {p.name} / {a.name}
+                  {p.name} / {a.name} {t.category && ` · ${t.category}`}
                 </small>
               </span>
-              {stamp(a.updatedAt)}
+              {stamp(t.updatedAt ?? a.updatedAt)}
               <ArrowUpRight />
             </Route>
           ))}
@@ -451,15 +567,7 @@ export function Detail({ project: p, actions }: { project: Project; actions: Act
       {p.apps.length ? (
         <div className="rows">
           {p.apps.map((a) => (
-            <Route className="row" key={a.id} scroll={false} href={`${projectUrl(p)}&app=${a.id}`}>
-              <Boxes />
-              <span className="grow">
-                <strong>{a.name}</strong>
-                <Tags tags={a.stack.map(formatTool)} max={64} />
-              </span>
-              {stamp(a.updatedAt)}
-              <ChevronRight />
-            </Route>
+            <AppRow key={a.id} p={p} a={a} />
           ))}
         </div>
       ) : (
@@ -469,9 +577,7 @@ export function Detail({ project: p, actions }: { project: Project; actions: Act
         <h2>Knowledge</h2>
         <Add label="New entry" click={() => actions.edit({ kind: "entry", project: p })} />
       </div>
-      <Knowledge projects={[p]} detail />
-      <h2 className="section">Suggestions</h2>
-      <Suggestions projects={[p]} actions={actions} detail />
+      <Knowledge projects={[{ ...p, entries: p.entries.filter((e) => !e.appId) }]} detail />
     </div>
   );
 }

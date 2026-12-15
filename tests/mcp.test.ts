@@ -8,7 +8,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { agentSnapshot, suggestions } from "../src/lib/catalog.ts";
 import { sample } from "../src/lib/sample.ts";
 
-test("stdio exposes two read-only tools and re-reads only the selected snapshot", async (t) => {
+test("stdio exposes three read-only tools and re-reads only the selected snapshot", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "kolek-"));
   const file = join(dir, "context.json");
   const data = structuredClone(sample);
@@ -23,7 +23,7 @@ test("stdio exposes two read-only tools and re-reads only the selected snapshot"
     new StdioClientTransport({ command: process.execPath, args: ["scripts/mcp.ts", file] }),
   );
   const { tools } = await client.listTools();
-  assert.deepEqual(tools.map((t) => t.name).sort(), ["get_project", "list_projects"]);
+  assert.deepEqual(tools.map((t) => t.name).sort(), ["get_app", "get_project", "list_projects"]);
   assert.ok(tools.every((t) => t.annotations?.readOnlyHint));
   const list = await client.callTool({ name: "list_projects", arguments: {} });
   assert.match(JSON.stringify(list.content), /Canopy/);
@@ -33,6 +33,12 @@ test("stdio exposes two read-only tools and re-reads only the selected snapshot"
   data.projects[0].ignored.push(first.key);
   await update();
   assert.ok(!JSON.stringify((await read()).content).includes(first.title));
+  const app = await client.callTool({
+    name: "get_app",
+    arguments: { projectId: "forest", appId: "forest-app-0" },
+  });
+  assert.match(JSON.stringify(app.content), /Garden/);
+  assert.doesNotMatch(JSON.stringify(app.content), /Field guide|Preview access|Cache Components/);
   const missing = await client.callTool({ name: "get_project", arguments: { id: "missing" } });
   assert.equal(missing.isError, true);
   await writeFile(file, "invalid");

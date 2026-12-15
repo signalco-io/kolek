@@ -34,8 +34,8 @@ const icon = /^(favicon|apple-touch-icon|icon)(-\d+x\d+)?\.(svg|png|ico|webp)$/i
 export function scan(root) {
   root = resolve(root);
   const path = (file) => relative(root, file).split(sep).join("/") || ".";
-  /** @type {{manifests: {file:string,packages?:{name:string,group:string,version:string,source:string}[]}[],infrastructure:{file:string,provider:string}[],icons:string[],warnings:string[]}} */
-  const report = { manifests: [], infrastructure: [], icons: [], warnings: [] };
+  /** @type {{manifests: {file:string,manager?:{name:string,version:string,pinned:boolean},packages?:{name:string,group:string,version:string,source:string}[]}[],infrastructure:{file:string,provider:string}[],icons:string[],evidence:string[],warnings:string[]}} */
+  const report = { manifests: [], infrastructure: [], icons: [], evidence: [], warnings: [] };
   function read(file) {
     try {
       const stat = lstatSync(file);
@@ -76,6 +76,12 @@ export function scan(root) {
           report.infrastructure.push({ file: path(file), provider: "GitHub Actions" });
         continue;
       }
+      if (
+        /^(?:(?:yarn|bun)\.lockb?|pnpm-lock\.yaml|package-lock\.json|next\.config\.[cm]?[jt]s|(?:[\w-]+\.)?webmanifest|manifest\.(?:json|[jt]s)|(?:[\w-]+-)?(?:sw|service-worker|worker)\.[jt]s|gradle-wrapper\.properties)$/i.test(
+          name,
+        )
+      )
+        report.evidence.push(path(file));
       if (icon.test(name)) report.icons.push(path(file));
       for (const [pattern, provider] of infrastructure)
         if (pattern.test(name)) report.infrastructure.push({ file: path(file), provider });
@@ -85,6 +91,17 @@ export function scan(root) {
       if (name !== "package.json") continue;
       const pkg = read(file);
       if (!pkg) continue;
+      // A lockfile alone says nothing about the exact package manager used.
+      if (typeof pkg.packageManager === "string") {
+        const manager =
+          /^(pnpm|yarn|npm|bun)@([^+]+)(?:\+sha(?:224|256|384|512)\.[0-9a-f]+)?$/i.exec(
+            pkg.packageManager,
+          );
+        if (manager) {
+          const version = /^\d+\.\d+\.\d+$/.test(manager[2]) ? valid(manager[2]) : null;
+          manifest.manager = { name: manager[1], version: version || "", pinned: !!version };
+        }
+      }
       const folder = lock ? relative(lock.dir, dir).split(sep).join("/") || "." : ".";
       const importer = lock?.data?.importers?.[folder];
       const packages = lock?.data?.packages;

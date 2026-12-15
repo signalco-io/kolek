@@ -20,13 +20,15 @@ import {
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { Access } from "../components/access";
+import { AppDetail } from "../components/app-detail";
 import { Dialog } from "../components/dialog";
 import { Editor, type EditorState } from "../components/editor";
 import { Feedback } from "../components/feedback";
 import { Emblem, Logo } from "../components/identity";
-import { projectUrl, Route, visit } from "../components/navigation";
+import { appUrl, projectUrl, Route, visit } from "../components/navigation";
 import {
   type Actions,
+  Apps,
   Detail,
   Knowledge,
   Projects,
@@ -48,6 +50,7 @@ import "./workspace.css";
 
 const sections = {
   Projects: FolderClosed,
+  Apps: Boxes,
   Technologies: Layers3,
   Knowledge: BookOpen,
   Suggestions: Sparkles,
@@ -70,7 +73,7 @@ function SearchProjects({
     [
       p.name,
       p.description,
-      ...p.apps.flatMap((a) => [a.name, ...a.stack.map((t) => t.name)]),
+      ...p.apps.flatMap((a) => [a.name, ...(a.types ?? []), ...a.stack.map((t) => t.name)]),
       ...p.entries.map((e) => e.title),
     ]
       .join(" ")
@@ -214,17 +217,13 @@ function Dashboard({
   const current = data.projects.find((p) => p.id === projectId);
   const app = current?.apps.find((a) => a.id === params.get("app"));
   const entry = current?.entries.find((e) => e.id === params.get("entry"));
-  const modal: Modal =
-    current && app
-      ? { kind: "app", project: current, item: app }
-      : current && entry
-        ? { kind: "entry", project: current, item: entry }
-        : dialog;
+  const modal: Modal = current && entry ? { kind: "entry", project: current, item: entry } : dialog;
   const close = () => {
     setModal(null);
-    if (current && (app || entry)) {
+    if (current && entry) {
       if (history.state?.kolekDetail) history.back();
-      else visit(projectUrl(current), true, false);
+      else
+        visit(app ? `${appUrl(current, app.id)}&tab=Knowledge` : projectUrl(current), true, false);
     }
   };
   const [dark, setDark] = useState(false);
@@ -234,8 +233,8 @@ function Dashboard({
   const pinned = data.projects.filter((p) => p.pinned);
   const count = data.projects.flatMap(suggestions).filter(isOpen).length;
   useEffect(() => {
-    document.title = `${current?.name ?? section} · Kolek`;
-  }, [current, section]);
+    document.title = `${app?.name ?? current?.name ?? section} · Kolek`;
+  }, [app, current, section]);
   // Refresh after switching back from an agent or another tab. Never refresh
   // under an editor or apply a response that raced a newer write.
   useEffect(() => {
@@ -298,7 +297,12 @@ function Dashboard({
     writing.current = true;
     setSaving(true);
     try {
-      const result = await send({ op: "write", version: remote.version, data: checked.data });
+      const result = await send({
+        op: "write",
+        inventory: 2,
+        version: remote.version,
+        data: checked.data,
+      });
       setRemote({
         ...remote,
         version: result.version,
@@ -323,6 +327,7 @@ function Dashboard({
     if (previous !== location.href) return;
     close();
     if (!original && p) open(p);
+    if (p && app && !p.apps.some((a) => a.id === app.id)) visit(projectUrl(p), true);
     if (!p) visit("/", true);
   }
   const actions: Actions = {
@@ -457,11 +462,14 @@ function Dashboard({
             <Menu />
           </button>
           <span className="divider" />
-          <Route className={current ? "crumb back" : "crumb"} href="/">
-            {current ? "Projects" : "Workspace"}
+          <Route
+            className={current ? "crumb back truncate" : "crumb"}
+            href={app && current ? projectUrl(current) : "/"}
+          >
+            {app ? current?.name : current ? "Projects" : "Workspace"}
           </Route>
           <ChevronRight />
-          <strong className="truncate">{current?.name ?? section}</strong>
+          <strong className="truncate">{app?.name ?? current?.name ?? section}</strong>
           <button type="button" className="status" onClick={settings}>
             <i />
             {preview ? "Preview" : saving ? "Saving…" : "Account"}
@@ -482,10 +490,18 @@ function Dashboard({
             <p>
               Project unavailable. <Route href="/">Go to projects</Route>
             </p>
+          ) : current && app ? (
+            <AppDetail key={app.id} actions={actions} project={current} app={app} />
+          ) : current && params.has("app") ? (
+            <p>
+              App unavailable. <Route href={projectUrl(current)}>Return to {current.name}</Route>
+            </p>
           ) : current ? (
             <Detail key={current.id} actions={actions} project={current} />
           ) : section === "Projects" ? (
             <Projects projects={data.projects} actions={actions} />
+          ) : section === "Apps" ? (
+            <Apps projects={data.projects} />
           ) : section === "Knowledge" ? (
             <Knowledge projects={data.projects} />
           ) : section === "Technologies" ? (
