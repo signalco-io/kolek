@@ -17,7 +17,11 @@ For another host use its production origin. Keep the final slash. The endpoint a
 
 ## Read the inventory
 
-Read-only clients have ten tools. For a large workspace start with a compact list. All list calls accept `offset` and `limit` (default 50, maximum 100). Follow `nextOffset` until it is null. A live call also returns the current workspace `version`. Restart a paged read if that version changes. Use IDs from a fresh read instead of matching a display name alone.
+On connection, Kolek sends instructions for the current access level. Every tool publishes an output schema and returns the same successful result as structured content and JSON text.
+
+Read `kolek://guide/start` for the workflow and `kolek://guide/skills` for the official inventory, artwork and suggestion skills. Clients with prompt support can request `plan_scan` with an optional `projectId` or `review_suggestion` with a `suggestionId`. Edit access also offers `update_inventory` with an optional `projectId`. These prompts contain fixed guidance. They do not execute scripts or copy private notes into instructions.
+
+Live clients have eleven read-only tools and fourteen additional tools with edit access. Snapshots expose the ten inventory reads. Previewing a rule requires a live connection because private decisions are omitted from snapshots. For a large workspace start with a compact list. All list calls accept `offset` and `limit` (default 50, maximum 100). Follow `nextOffset` until it is null. A live call also returns the current workspace `version`. Restart a paged read if that version changes. Use IDs from a fresh read instead of matching a display name alone.
 
 | Tool | Example arguments | Result |
 | --- | --- | --- |
@@ -31,6 +35,9 @@ Read-only clients have ten tools. For a large workspace start with a compact lis
 | `list_suggestions` | `{"technology":"Node.js"}` | Open rules, their targets and app and project counts |
 | `get_project` | `{"projectId":"forest"}` | Project, services, apps, entries, open suggestions, scans and manifest summaries. Add `includePackages:true` for every declaration. |
 | `get_app` | `{"projectId":"forest","appId":"forest-app-0"}` | One app with its stack, findings, links, services, notes, source and manifest summaries |
+| `preview_suggestion` | `{"rule":{"title":"Review runtime","body":"Verify the production runtime before upgrading.","technology":"Node.js","range":"22.x","requires":"Vercel"}}` | Live only. Pages through open matches without saving, with a default and maximum of 100 apps per page. Follow `nextOffset` until null. Reuse `existingId` when present. |
+
+Use `query` to match part of a name in `list_projects` or `list_apps`, ignoring case. Use `hostname` for an exact match without a scheme, port or path. For example, `{"hostname":"app.example.com","includeLinks":true}` finds projects with a matching project or app link. The app list checks only app links. Confirm the returned ID before acting.
 
 Use `list_apps` with a `suggestionId` to obtain the affected apps and their open keys. The project, app, technology and suggestion lists also support `repository`, `appId`, `type`, `lifecycle`, `service`, `technology`, `packageName`, `ecosystem` and `range`. App filters must match the same app. Use `lifecycle:"unspecified"` to find unclassified records. A project can document a service without assigning it to individual apps. A package without linked app IDs appears in `list_packages` only. Use `list_packages` for the full evidence before acting on a match.
 
@@ -49,7 +56,7 @@ Edit access adds the following tools. Every mutation requires the exact opaque `
 | `add_service`, `update_service` | Record a provider, its role, linked apps and safe access instructions. Send edits in `changes`. |
 | `add_entry`, `update_entry` | Store infrastructure notes, prompts, skills and design guidance at project or app level. |
 | `set_app_favicon`, `set_project_artwork` | Set reviewed image thumbnails. Use null to clear a field. |
-| `preview_suggestion`, `create_suggestion` | Preview the matches of a proposed rule, then save an authorized rule with the current version. Preview never writes. |
+| `create_suggestion` | Save an authorized rule with the current version after checking all preview pages. |
 | `complete_suggestion` | Record a verified result on one open app/rule key. |
 
 Browser and agent edits use the same cloud catalog. Reload the page or return to its window with no dialog open to see the latest saved changes. Large workspaces use the [same conditional write path](hosting.md#inventory-persistence).

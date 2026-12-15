@@ -1,0 +1,31 @@
+import { repo, site } from "../../lib/public-site";
+
+export const dynamic = "force-static";
+export function GET() {
+  return new Response(
+    `# Kolek
+
+> Open-source software inventory for people and AI agents. Each signed-in workspace is private.
+
+## When to use Kolek
+
+Use Kolek to find an app's repository and runtime, compare versions across apps, review infrastructure and propose upgrades. Check source, hosting settings and deployed versions separately. Keep credentials and signed links out of inventory records.
+
+## Getting started
+
+- [Developer guide](${site}developers/): Connect through MCP and choose a scope.
+- [Markdown quickstart](${site}developers.md): Look up an app or plan a read-only scan.
+- [MCP tool reference](${repo}/blob/main/docs/mcp.md): Inputs, paging, version checks and examples.
+- [Source and hosting](${repo}): Run your own installation.
+
+Use Streamable HTTP POST at ${site}api/mcp/ with a bearer credential from Account → Manage MCP access. Keep the trailing slash. The endpoint requires authentication. Never request a token in chat.
+
+## Skills
+
+- [Inventory](${repo}/blob/main/.agents/skills/kolek-inventory/SKILL.md): Review source and record verified changes.
+- [Artwork](${repo}/blob/main/.agents/skills/kolek-artwork/SKILL.md): Prepare first-party icons and approved screenshots.
+- [Suggestions](${repo}/blob/main/.agents/skills/kolek-suggestions/SKILL.md): Preview rules, verify applicability and record completion.
+`,
+    { headers: { "Content-Type": "text/plain; charset=utf-8" } },
+  );
+}

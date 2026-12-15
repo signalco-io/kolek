@@ -4,9 +4,14 @@ import { Appearance } from "../../components/appearance";
 import { Feedback } from "../../components/feedback";
 import { Logo, Scenery } from "../../components/identity";
 import { covers } from "../../lib/catalog";
+import { publicMetadata } from "../../lib/public-site";
 import "./brand.css";
 
-export const metadata: Metadata = { title: "Brand guide" };
+export const metadata: Metadata = publicMetadata(
+  "/brand/",
+  "Brand guide",
+  "Download the Kolek logo and explore its colors, typography and project cover illustrations.",
+);
 const palette = [
   ["Ember", "#ED542B"],
   ["Ink", "#1D1D1B"],
