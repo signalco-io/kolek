@@ -35,6 +35,7 @@ export function PublicPage({ children, guide = false }: { children: ReactNode; g
         <a href="/brand/">Brand guide</a>
         <a href="/llms.txt">Agent index</a>
         <a href={repo}>GitHub</a>
+        <a href="https://github.com/signalco-io">Signalco</a>
         <a href="/developers/#about">About</a>
         <a href="/legal/#contact">Contact</a>
         <LegalLinks />

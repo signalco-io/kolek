@@ -133,7 +133,7 @@ function insertApp(p: Project, data: z.infer<typeof app>, updatedAt: string) {
   return appId;
 }
 
-function tools(store: Store, owner: string, write: boolean) {
+export function tools(store: Store, owner: string, write: boolean) {
   const server = kolekServer(write ? "write" : "read");
   async function read() {
     const current = await store.read(owner, "catalog");
@@ -539,15 +539,52 @@ function tools(store: Store, owner: string, write: boolean) {
   return server;
 }
 const headers = { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" };
-function failure(status: number) {
-  return new Response(null, {
-    status,
-    headers: {
-      ...headers,
-      ...(status === 401 ? { "WWW-Authenticate": 'Bearer realm="kolek"' } : {}),
-      ...(status === 405 ? { Allow: "POST" } : {}),
+const errors: Record<number, [string, string, string]> = {
+  400: [
+    "invalid_request",
+    "Expected one JSON-RPC message.",
+    "Send one JSON object with Content-Type application/json.",
+  ],
+  401: [
+    "unauthorized",
+    "A valid agent token is required.",
+    "Use a bearer token from Account or authorize a local client through /developers/#oauth.",
+  ],
+  403: ["forbidden", "Invalid request origin.", "Use the configured production origin."],
+  405: [
+    "method_not_allowed",
+    "The MCP endpoint accepts POST only.",
+    "Send a Streamable HTTP POST to /api/mcp/.",
+  ],
+  409: ["conflict", "The workspace changed.", "Read the current version and reconcile the change."],
+  413: [
+    "payload_too_large",
+    "The request exceeds the size limit.",
+    "Split requests into messages under 1 MiB.",
+  ],
+  503: [
+    "unavailable",
+    "The service is unavailable.",
+    "Use the configured production host and retry later.",
+  ],
+};
+function failure(status: number, origin?: string) {
+  const [code, message, resolution] = errors[status] ?? errors[503];
+  return Response.json(
+    { status, error: code, code, message, resolution },
+    {
+      status,
+      headers: {
+        ...headers,
+        ...(status === 401 && origin
+          ? {
+              "WWW-Authenticate": `Bearer realm="kolek", resource_metadata="${origin}/.well-known/oauth-protected-resource/api/mcp/", scope="read"`,
+            }
+          : {}),
+        ...(status === 405 ? { Allow: "POST" } : {}),
+      },
     },
-  });
+  );
 }
 export async function mcp(
   request: Request,
@@ -561,10 +598,10 @@ export async function mcp(
     return failure(403);
   if (request.method !== "POST") return failure(405);
   const token = /^Bearer (\S{1,160})$/i.exec(request.headers.get("authorization") ?? "")?.[1];
-  if (!token) return failure(401);
+  if (!token) return failure(401, origin);
   try {
     const store = connect();
-    const { owner, write } = await authenticate(store, token, enrollment);
+    const { owner, write } = await authenticate(store, token, enrollment, `${origin}/api/mcp/`);
     const text = await request.text();
     if (Buffer.byteLength(text) > 1024 * 1024) return failure(413);
     let parsed: unknown;
@@ -588,6 +625,6 @@ export async function mcp(
       await server.close();
     }
   } catch (e) {
-    return failure(e instanceof Problem ? e.status : 503);
+    return failure(e instanceof Problem ? e.status : 503, origin);
   }
 }

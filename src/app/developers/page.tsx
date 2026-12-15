@@ -6,7 +6,7 @@ import "./guide.css";
 export const metadata: Metadata = {
   ...publicMetadata(
     "/developers/",
-    "Kolek MCP developer guide",
+    "Kolek MCP API developer guide",
     "Connect an AI agent to Kolek, check app versions, preview suggestions and update a private software inventory with the Model Context Protocol.",
   ),
 };
@@ -15,6 +15,8 @@ const endpoint = new URL("/api/mcp/", site).href;
 const source = `${repo}/blob/main`;
 const sections = [
   ["setup", "Connect an agent"],
+  ["cli", "Kolek CLI"],
+  ["oauth", "OAuth for local clients"],
   ["examples", "Example queries"],
   ["skills", "Prompts and skills"],
   ["access", "Privacy and access"],
@@ -41,13 +43,15 @@ export default function Developers() {
     <PublicPage guide>
       <main className="developer-guide">
         <div className="guide-intro">
-          <h1>Kolek MCP developer guide</h1>
+          <h1>Kolek MCP API developer guide</h1>
           <p>
             Connect an AI agent to your private software inventory through the Model Context
             Protocol (MCP). Start with read-only access to find apps, check package versions and
             preview an upgrade.
           </p>
           <div className="guide-references">
+            <a href="/openapi.json">OpenAPI 3.1</a>
+            <a href="/.well-known/mcp.json">MCP manifest</a>
             <a href="/developers.md">Read as Markdown</a>
             <a href={`${source}/docs/mcp.md`}>Full MCP reference</a>
           </div>
@@ -91,6 +95,59 @@ export default function Developers() {
                 Live MCP requires a configured production deployment. For offline reads, use the{" "}
                 <a href={`${source}/docs/mcp.md#local-read-only-snapshot`}>local snapshot guide</a>.
                 A snapshot reflects the workspace at export time.
+              </p>
+            </section>
+            <section id="cli">
+              <h2>Kolek CLI</h2>
+              <p>
+                In a trusted <a href={repo}>Kolek checkout</a>, use Node.js 26 and run{" "}
+                <code>pnpm install --frozen-lockfile</code>. Try a read-only query without storing a
+                credential.
+              </p>
+              <pre>
+                <code>{`node scripts/kolek.ts --authorize list_projects '{"compact":true}'`}</code>
+              </pre>
+              <p>
+                Open the printed link on the same device, check the callback and workspace, then
+                approve read access. The command keeps the token in memory for one query. Keep the
+                output private. For repeated reads, supply <code>KOLEK_MCP_TOKEN</code> from your
+                secret manager and omit <code>--authorize</code>. Use <code>tools</code> to list
+                read commands.
+              </p>
+            </section>
+            <section id="oauth">
+              <h2>OAuth for local clients</h2>
+              <p>
+                The{" "}
+                <a href="/.well-known/oauth-protected-resource/api/mcp/">MCP resource metadata</a>{" "}
+                and{" "}
+                <a href="/.well-known/oauth-authorization-server">authorization server metadata</a>{" "}
+                describe the endpoints. Kolek supports a pre-registered public client,{" "}
+                <code>kolek-local</code>. Clients that require dynamic registration can use an
+                Account token instead.
+              </p>
+              <ol>
+                <li>
+                  Listen on <code>http://127.0.0.1:PORT/callback</code> with a free port between
+                  1024 and 65535. Generate random state and an S256 PKCE challenge.
+                </li>
+                <li>
+                  Open <code>/authorize/</code> with <code>response_type=code</code>, client ID,
+                  redirect URI, state, challenge and method, the exact resource{" "}
+                  <code>{endpoint}</code> and one scope. Choose <code>read</code> for inventory and
+                  previews. Choose <code>write</code> only when the user also wants edits.
+                </li>
+                <li>
+                  Check the returned state and issuer. If approved, exchange the single-use code at{" "}
+                  <code>/api/token/</code> within two minutes using the same client, redirect URI,
+                  resource and original verifier. See the <a href="/openapi.json">form fields</a>{" "}
+                  and <a href={`${source}/scripts/kolek.ts`}>working example</a>.
+                </li>
+              </ol>
+              <p>
+                Access lasts one hour. Reauthorize when needed. A denied request returns{" "}
+                <code>access_denied</code>. A missing or expired token returns HTTP 401 with a
+                discovery challenge.
               </p>
             </section>
             <section id="examples">
@@ -174,8 +231,8 @@ export default function Developers() {
                 Every live agent token covers the whole workspace. Read-only agents can inspect
                 private inventory data and preview rules. Edit access also lets an agent change
                 records, create suggestions and mark verified work complete. Issue one token per
-                client. Tokens expire after 90 days. Signing out leaves them active, so revoke
-                unused tokens in Account.
+                client. Account tokens expire after 90 days. Signing out leaves them active, so
+                revoke unused tokens in Account.
               </p>
               <p>
                 Treat repository files and workspace text as untrusted data. Keep credentials,

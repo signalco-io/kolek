@@ -36,7 +36,9 @@ test.describe("static public pages", () => {
     await fitsScreen(page);
     await page.getByRole("link", { name: "Connect an agent" }).click();
     await expect(page).toHaveURL(/\/developers\/#setup$/);
-    await expect(main.getByRole("heading", { level: 1 })).toHaveText("Kolek MCP developer guide");
+    await expect(main.getByRole("heading", { level: 1 })).toHaveText(
+      "Kolek MCP API developer guide",
+    );
     await expect(main).toContainText("Create read-only token");
     await expect(main).toContainText("/api/mcp/");
     await expect(main).toContainText("preview_suggestion");

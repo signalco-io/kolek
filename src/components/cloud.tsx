@@ -113,7 +113,8 @@ export function CloudWorkspace({
                   <h3>Agent access</h3>
                   <p>
                     Use Streamable HTTP with a bearer token. Agents can see every project in this
-                    cloud workspace. Tokens expire after 90 days.
+                    cloud workspace. Tokens created here expire after 90 days. Local OAuth access
+                    expires after one hour.
                   </p>
                   <label>
                     MCP endpoint
@@ -127,7 +128,7 @@ export function CloudWorkspace({
                     <div key={a.id} className="inline">
                       <span>
                         {a.name} · {a.scope === "read" ? "Read" : "Read and write"} · expires{" "}
-                        {new Date(a.expires).toLocaleDateString()}
+                        {new Date(a.expires).toLocaleString()}
                       </span>
                       <button
                         className="button"

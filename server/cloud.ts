@@ -8,7 +8,9 @@ import {
 } from "@simplewebauthn/server";
 import { z } from "zod";
 import { catalog, inventoryVersion } from "../src/lib/catalog.ts";
+import { authorization } from "../src/lib/oauth.ts";
 import { invitations, issue, list, manage, revoke } from "./agents.ts";
+import { authorize } from "./oauth.ts";
 import { digest, maxCatalogBytes, Problem, random, type Store } from "./store.ts";
 
 const json = (value: unknown, status = 200, cookie?: string) =>
@@ -36,6 +38,8 @@ const action = z.discriminatedUnion("op", [
   issue,
   list,
   revoke,
+  z.strictObject({ op: z.literal("authorization_session") }),
+  z.strictObject({ op: z.literal("authorize"), request: authorization }),
   z.object({
     op: z.literal("begin"),
     mode: z.enum(["register", "login"]),
@@ -243,6 +247,15 @@ export async function cloud(
     const expectedSession = request.headers.get("x-kolek-session");
     if (expectedSession && expectedSession !== sessionId) throw unauthorized();
     const ownerId = session.workspace;
+    if (cmd.op === "authorization_session") {
+      const current = await store.read(ownerId, "catalog");
+      const workspace = z.object({ workspaceName: z.string().optional() }).safeParse(current?.data);
+      return json({ sessionId, workspaceName: workspace.data?.workspaceName ?? null });
+    }
+    if (cmd.op === "authorize") {
+      if (expectedSession !== sessionId) throw unauthorized();
+      return json(await authorize(store, ownerId, cmd.request, origin));
+    }
     if (cmd.op === "agents" || cmd.op === "issue_agent" || cmd.op === "revoke_agent") {
       return json(await manage(store, ownerId, cmd));
     }
