@@ -471,7 +471,7 @@ test("read-only previews paginate current targets and never expose closed matche
     range: "22.x",
     body: "Verify the build and runtime.",
   };
-  data.rules = [{ ...rule, id: "upgrade", updatedAt: p.updatedAt }];
+  data.rules = [{ ...rule, category: "security-medium", id: "upgrade", updatedAt: p.updatedAt }];
   p.ignored = ["target-0/upgrade"];
   p.completed = [
     {
@@ -489,6 +489,7 @@ test("read-only previews paginate current targets and never expose closed matche
   const first = await call("preview_suggestion", { rule });
   assert.equal(first.version, saved._etag);
   assert.equal(first.existingId, "upgrade");
+  assert.equal(first.category, "security-medium");
   assert.equal(first.total, 101);
   assert.equal(first.apps.length, 100);
   assert.equal(first.truncated, true);
@@ -506,6 +507,7 @@ test("read-only previews paginate current targets and never expose closed matche
   const paused = await call("preview_suggestion", { rule });
   assert.equal(paused.total, 0);
   assert.equal(paused.existingId, undefined);
+  assert.equal(paused.category, "improvement");
 });
 
 test("filtered discovery, version ranges and scoped reusable suggestions", async (t) => {
@@ -528,6 +530,7 @@ test("filtered discovery, version ranges and scoped reusable suggestions", async
   t.after(() => client.close());
   const rule = {
     title: "Review Node deployment",
+    category: "security-low",
     technology: "Node.js",
     range: "<24",
     requires: "Vercel",
@@ -536,9 +539,11 @@ test("filtered discovery, version ranges and scoped reusable suggestions", async
   };
   const preview = await call("preview_suggestion", { rule });
   assert.equal(preview.total, 2);
+  assert.equal(preview.category, "security-low");
   const { version } = await call("list_projects", { compact: true });
   assert.equal(preview.version, version);
   await call("create_suggestion", { version, rule: { ...rule, range: "not-semver" } }, true);
+  await call("create_suggestion", { version, rule: { ...rule, category: "unknown" } }, true);
   await call("create_suggestion", { version, rule: { ...rule, body: "token=private" } }, true);
   const created = await call("create_suggestion", { version, rule });
   await call("create_suggestion", { version: created.version, rule }, true);
@@ -552,6 +557,11 @@ test("filtered discovery, version ranges and scoped reusable suggestions", async
   assert.equal(filtered.projects[0].appCount, 2);
   assert(!filtered.projects[0].apps);
   const byRule = await call("list_suggestions", { suggestionId });
+  assert.equal(byRule.suggestions[0].category, rule.category);
+  assert.equal((await call("list_suggestions", { category: rule.category })).total, 1);
+  assert.equal((await call("list_suggestions", { category: "security-high" })).total, 0);
+  const { app } = await call("get_app", { projectId: p.id, appId: a.id });
+  assert.equal(app.suggestions[0].category, rule.category);
   assert.equal(byRule.suggestions[0].appCount, 2);
   assert.equal(byRule.suggestions[0].projectCount, 2);
   const apps = await call("list_apps", { suggestionId, limit: 1 });
@@ -600,6 +610,10 @@ test("filtered discovery, version ranges and scoped reusable suggestions", async
   const read = await connect(await issue("read"));
   t.after(() => read.client.close());
   assert.equal((await read.call("list_suggestions", { projectId: p.id, suggestionId })).total, 0);
+  assert.equal(
+    (await read.call("list_suggestions", { projectId: p.id, category: rule.category })).total,
+    0,
+  );
   assert.equal((await read.call("list_apps", { suggestionId })).total, 1);
   const again = await call("preview_suggestion", { rule });
   assert.equal(again.total, 1);

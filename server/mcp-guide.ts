@@ -54,7 +54,7 @@ export function kolekServer(scope: Access) {
       '1. Use list_projects with {"compact":true} or list_apps with {"query":"garden"}. Search a hostname without its scheme or port. Confirm ambiguous identities using source paths and includeLinks.',
       "2. Use get_app for app evidence. Use list_services and list_knowledge with projectId and details:true for shared context. A service link and a stack item are different observations.",
       "3. Use list_repositories with stale:true or sourceCheckedBefore to find old evidence. Use list_packages with grouped:true, then omit grouped for exact files, scopes and revisions. A source scan cannot establish the deployed runtime.",
-      "4. Use list_suggestions and pass suggestionId to list_apps for open targets. Respect existing decisions.",
+      "4. Use list_suggestions and pass suggestionId to list_apps for open targets. Filter by category (improvement, good-practice, security-low, security-medium or security-high). Respect existing decisions.",
       scope !== "snapshot" &&
         "Use preview_suggestion for a proposed rule. Set technology and a semver range. Set requires for another stack item on the same app, or ecosystem to match a registry package by exact name.",
       scope === "write" &&

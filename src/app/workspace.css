@@ -71,8 +71,8 @@ nav [aria-current],
 }
 .badge {
   margin-left: auto;
-  background: var(--pale);
-  color: var(--hint);
+  background: color-mix(in srgb, currentColor 9%, transparent);
+  color: var(--secondary);
   border-radius: 6px;
   min-width: 21px;
   font-weight: 600;
@@ -188,7 +188,7 @@ main {
 .toggle,
 .sort,
 .view-options,
-.card-foot span,
+.card-foot > span,
 .actions,
 .search-field {
   display: flex;
@@ -311,6 +311,7 @@ main {
   gap: 22px;
 }
 .card {
+  container-type: inline-size;
   min-width: 0;
   position: relative;
   border-radius: var(--round);
@@ -427,19 +428,35 @@ main {
 .card-foot {
   border-top: 1px solid var(--line);
   margin-top: 19px;
-  padding: 13px 0;
+  padding: 11px 0;
+  min-height: 45px;
+  align-items: flex-start;
   font-size: 12px;
   color: var(--muted);
 }
-.card-foot span {
+.card-foot > span:first-child {
   gap: 6px;
+  min-height: 22px;
+  white-space: nowrap;
 }
-.card-foot svg {
+.card-foot > span:first-child svg {
   width: 15px;
   height: 15px;
 }
-.attention {
-  color: var(--hint);
+.card-foot .suggestion-badges {
+  justify-content: flex-end;
+}
+@container (max-width: 325px) {
+  .card-foot:has(.suggestion-badge + .suggestion-badge) {
+    flex-wrap: wrap;
+    row-gap: 5px;
+  }
+  .card-foot .suggestion-badges {
+    justify-content: flex-start;
+  }
+  .card-foot .suggestion-badge {
+    padding-inline: 5px;
+  }
 }
 .as-list {
   grid-template-columns: 1fr;
@@ -482,6 +499,7 @@ main {
   border: 0;
   margin: 0;
   padding: 0;
+  min-height: 0;
 }
 .banner {
   height: clamp(115px, 16vw, 208px);
@@ -556,9 +574,6 @@ main {
   white-space: pre-wrap;
   font-size: 13px;
   line-height: 1.55;
-}
-.suggestion > svg {
-  color: var(--accent);
 }
 form,
 .dialog-content {
@@ -997,7 +1012,6 @@ button:disabled {
   min-width: 0;
   flex: 1;
 }
-.app-count,
 .app-meta span,
 .app-tabs span {
   display: inline-flex;
@@ -1009,13 +1023,14 @@ button:disabled {
   font-size: 12px;
 }
 .app-count {
-  color: var(--hint);
-  background: var(--pale);
-  flex-shrink: 0;
+  max-width: 48%;
+  justify-content: flex-end;
   min-height: 32px;
+  padding-block: 6px;
+  border-radius: 6px;
 }
-.app-count svg {
-  width: 15px;
+.app-count:hover .suggestion-badge {
+  background: color-mix(in srgb, currentColor 15%, transparent);
 }
 .app-detail {
   max-width: 1000px;
@@ -1177,6 +1192,13 @@ button:disabled {
   .app-line {
     padding-right: 7px;
     gap: 0;
+    flex-wrap: wrap;
+  }
+  .app-line .app-count {
+    max-width: 100%;
+    width: 100%;
+    justify-content: flex-start;
+    padding: 0 0 12px 10px;
   }
   .app-line .row {
     padding-left: 10px;
@@ -1225,14 +1247,19 @@ button:disabled {
 .app-filter input {
   min-width: 0;
 }
-.app-filter select {
-  max-width: 40%;
+.app-filter select,
+.suggestion-filters select,
+.rule-controls select {
+  min-width: 0;
   border-radius: 8px;
   padding: 8px 12px;
   border: 1px solid var(--line);
   background: var(--side);
   color: var(--ink);
   font-size: 14px;
+}
+.app-filter select {
+  max-width: 40%;
 }
 .app-line .emblem {
   width: 24px;
@@ -1338,6 +1365,20 @@ button:disabled {
 .as-list .card:has(.quick-links) .card-foot {
   display: none;
 }
+.as-list .card .card-foot:has(.suggestion-badges) {
+  display: flex;
+  grid-area: 3 / 2 / 4 / 5;
+  justify-content: flex-start;
+  margin-top: 8px;
+}
+.as-list .suggestion-badges {
+  justify-content: flex-start;
+}
+@media (max-width: 640px) {
+  .as-list .card .card-foot:has(.suggestion-badges) {
+    grid-area: 3 / 1 / 4 / 6;
+  }
+}
 .locations {
   margin: 14px 0 22px;
   display: grid;
@@ -1408,12 +1449,9 @@ button:disabled {
   padding: 18px 20px;
   align-items: center;
 }
-.rule-head {
-  align-items: flex-start;
-}
-.rule-head > svg {
-  color: var(--accent);
-  margin-top: 2px;
+.rule-title,
+.suggestion-filters {
+  flex-wrap: wrap;
 }
 .rule-head strong {
   font-size: 16px;

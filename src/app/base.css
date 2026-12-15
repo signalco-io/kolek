@@ -209,6 +209,47 @@ small {
   height: 100%;
   object-fit: cover;
 }
+.suggestion-badges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.suggestion-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 6px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-weight: 520;
+  line-height: 16px;
+  white-space: nowrap;
+  background: color-mix(in srgb, currentColor 9%, transparent);
+}
+.suggestion-badge svg {
+  width: 14px;
+  height: 14px;
+}
+.suggestion-badge b {
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.suggestion-badge[data-category="improvement"] {
+  color: light-dark(#2258ac, #92bdff);
+}
+.suggestion-badge[data-category="good-practice"] {
+  color: light-dark(#096b59, #76d8be);
+}
+.suggestion-badge[data-category="security-low"] {
+  color: light-dark(#6b43a6, #c8a9ff);
+}
+.suggestion-badge[data-category="security-medium"] {
+  color: light-dark(#924d05, #ffc169);
+}
+.suggestion-badge[data-category="security-high"] {
+  color: light-dark(#b22339, #ff929f);
+}
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none;

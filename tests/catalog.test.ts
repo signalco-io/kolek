@@ -6,10 +6,12 @@ import {
   editGroup,
   formatTool,
   groupNames,
+  isOpen,
   mergeStack,
   parseStack,
   projectMatches,
   snapshotSchema,
+  suggestionCounts,
   suggestions,
 } from "../src/lib/catalog.ts";
 import { sample } from "../src/lib/sample.ts";
@@ -19,6 +21,68 @@ test("the public examples and their AI export match the schemas", () => {
   assert.equal(data.projects.length, 6);
   assert.equal(data.projects.flatMap((p) => suggestions(p)).length, 4);
   assert.deepEqual(snapshotSchema.parse(agentSnapshot(data)), agentSnapshot(data));
+});
+test("legacy rules default to improvement and counts distinguish apps from rules", () => {
+  const project = sample.projects[0];
+  const rule = {
+    id: "legacy",
+    title: "Check page size",
+    body: "Compare the sizes of two builds.",
+    updatedAt: project.updatedAt,
+    technology: "Next.js",
+    range: "*",
+  };
+  const data = catalog.parse({
+    ...sample,
+    rules: [
+      rule,
+      {
+        ...rule,
+        id: "advisory",
+        title: "Review advisory",
+        category: "security-high",
+        technology: "Vercel",
+      },
+    ],
+  });
+  const p = data.projects[0];
+  const open = () => suggestions(p, data.rules).filter(isOpen);
+  assert.equal(data.rules?.[0].category, "improvement");
+  assert.deepEqual(suggestionCounts(open(), "appId"), [
+    { category: "security-high", count: 2 },
+    { category: "improvement", count: 1 },
+    { category: "good-practice", count: 1 },
+  ]);
+  assert.deepEqual(suggestionCounts(open(), "id"), [
+    { category: "security-high", count: 1 },
+    { category: "improvement", count: 2 },
+    { category: "good-practice", count: 1 },
+  ]);
+  p.ignored.push(`${p.apps[0].id}/advisory`);
+  p.completed = [
+    {
+      key: `${p.apps[1].id}/advisory`,
+      summary: "Checked",
+      verification: "Tests passed",
+      completedAt: p.updatedAt,
+    },
+  ];
+  const snapshot = agentSnapshot(catalog.parse(data));
+  assert.deepEqual(snapshot.projects[0].suggestions, open());
+  assert.equal(JSON.stringify(snapshot.projects[0]).includes("security-high"), false);
+  assert.ok(
+    snapshot.projects
+      .slice(1)
+      .some((other) => other.suggestions.some((s) => s.category === "security-high")),
+  );
+  assert.deepEqual(snapshotSchema.parse(snapshot), snapshot);
+  const legacy = JSON.parse(JSON.stringify(snapshot));
+  delete legacy.projects[0].suggestions[0].category;
+  assert.deepEqual(snapshotSchema.parse(legacy), snapshot);
+  assert.equal(
+    catalog.safeParse({ ...sample, rules: [{ ...rule, category: "security" }] }).success,
+    false,
+  );
 });
 test("workspace names use the catalog's name rules and stay out of agent snapshots", () => {
   const data = catalog.parse({ ...sample, workspaceName: "  Cloudberry  " });

@@ -14,13 +14,13 @@ import {
   PinOff,
   Plus,
   Search,
-  Sparkles,
   Undo2,
 } from "lucide-react";
 import { useState } from "react";
 import {
   type App,
   appSuggestions,
+  bySuggestionPriority,
   categories,
   context,
   formatTool,
@@ -31,6 +31,8 @@ import {
   packageVersions,
   projectMatches,
   type Rule,
+  suggestionCategory,
+  suggestionCounts,
   suggestions,
   technologies,
   versionMatches,
@@ -46,6 +48,13 @@ import { GroupBar } from "./project-groups";
 import { Packages, Repositories } from "./repositories";
 import { Rules } from "./rules";
 import { Services } from "./services";
+import {
+  CategoryOptions,
+  describeCounts,
+  SuggestionBadge,
+  SuggestionBadges,
+  suggestionLabels,
+} from "./suggestion-badges";
 import { Technology } from "./technology";
 
 export type Actions = {
@@ -115,7 +124,8 @@ function Card({
   list: boolean;
   showGroups: boolean;
 }) {
-  const count = p.apps.filter((a) => appSuggestions(p, a, actions.rules).some(isOpen)).length;
+  const counts = suggestionCounts(suggestions(p, actions.rules).filter(isOpen), "appId");
+  const summary = describeCounts(counts, "app");
   return (
     <article className="card">
       {!list && (
@@ -140,7 +150,7 @@ function Card({
         <div className="card-title">
           {showGroups && <Memberships project={p} />}
           <h2>
-            <Route className="open-card" href={projectUrl(p)}>
+            <Route className="open-card" href={projectUrl(p)} title={summary || undefined}>
               {p.name}
             </Route>
           </h2>
@@ -152,10 +162,9 @@ function Card({
             <Boxes />
             {p.apps.length} {p.apps.length === 1 ? "app" : "apps"}
           </span>
-          {count > 0 ? (
-            <span className="attention">
-              <Sparkles />
-              {count} {count === 1 ? "app needs review" : "apps need review"}
+          {counts.length ? (
+            <span className="suggestion-badges" role="img" aria-label={summary}>
+              <SuggestionBadges counts={counts} />
             </span>
           ) : (
             stamp(p.updatedAt)
@@ -448,6 +457,7 @@ export function Suggestions({
 }) {
   const tabs = ["Open", "Completed", "Ignored"];
   const [status, setStatus] = useQuery("status", tabs);
+  const [category, chooseCategory] = useQuery("category", ["", ...suggestionCategory.options]);
   const ignored = status === "Ignored";
   const [query, filter] = useState("");
   const term = query.trim().toLowerCase();
@@ -455,27 +465,33 @@ export function Suggestions({
     .flatMap((p) => suggestions(p, actions.rules).map((s) => ({ p, s })))
     .filter(({ s }) => !appId || s.appId === appId)
     .filter(({ s }) => (status === "Completed" ? !!s.completed : ignored ? s.ignored : isOpen(s)));
-  const list = matches.filter(
-    ({ p, s }) =>
-      !term ||
-      [
-        p.name,
-        s.app,
-        s.title,
-        s.body,
-        s.technology,
-        s.ecosystem,
-        s.range,
-        s.requires,
-        s.source,
-        s.completed?.summary,
-        s.completed?.verification,
-      ]
-        .join(" ")
-        .toLowerCase()
-        .includes(term),
+  const list = matches
+    .filter(({ s }) => !category || s.category === category)
+    .filter(
+      ({ p, s }) =>
+        !term ||
+        [
+          p.name,
+          s.app,
+          suggestionLabels[s.category],
+          s.title,
+          s.body,
+          s.technology,
+          s.ecosystem,
+          s.range,
+          s.requires,
+          s.source,
+          s.completed?.summary,
+          s.completed?.verification,
+        ]
+          .join(" ")
+          .toLowerCase()
+          .includes(term),
+    );
+  const groups = Map.groupBy(
+    list.sort((a, b) => bySuggestionPriority(a.s, b.s)),
+    ({ s }) => s.id,
   );
-  const groups = Map.groupBy(list, ({ s }) => s.id);
   return (
     <>
       {!appId && (
@@ -483,17 +499,27 @@ export function Suggestions({
           <Rules projects={projects} actions={actions} />
         </Head>
       )}
-      <div className="tabs">
-        {tabs.map((tab) => (
-          <button
-            type="button"
-            key={tab}
-            aria-pressed={status === tab}
-            onClick={() => setStatus(tab)}
-          >
-            {tab}
-          </button>
-        ))}
+      <div className="spread suggestion-filters">
+        <div className="tabs">
+          {tabs.map((tab) => (
+            <button
+              type="button"
+              key={tab}
+              aria-pressed={status === tab}
+              onClick={() => setStatus(tab)}
+            >
+              {tab}
+            </button>
+          ))}
+        </div>
+        <select
+          aria-label="Filter by category"
+          value={category}
+          onChange={(e) => chooseCategory(e.target.value)}
+        >
+          <option value="">All categories</option>
+          <CategoryOptions />
+        </select>
       </div>
       {!appId && (!!matches.length || !!query) && (
         <div className="inventory-overview suggestion-overview spread">
@@ -520,9 +546,12 @@ export function Suggestions({
             return (
               <section className="rule-group" key={id}>
                 <div className="rule-head">
-                  {rule.completed ? <Check /> : <Sparkles />}
                   <div className="grow">
-                    <strong>{rule.title}</strong>
+                    <div className="inline rule-title">
+                      {rule.completed && <Check />}
+                      <strong>{rule.title}</strong>
+                      <SuggestionBadge category={rule.category} />
+                    </div>
                     <small>
                       {rule.ecosystem && `${rule.ecosystem} · `}
                       {rule.technology} {rule.range}
@@ -595,7 +624,9 @@ export function Suggestions({
         </div>
       ) : (
         <Empty>
-          {term ? "No matching suggestions." : `No ${status.toLowerCase()} suggestions.`}
+          {term || category
+            ? "No matching suggestions."
+            : `No ${status.toLowerCase()} suggestions.`}
         </Empty>
       )}
       <p className="hint">
@@ -616,7 +647,9 @@ function AppRow({
   showProject?: boolean;
   rules?: Rule[];
 }) {
-  const open = appSuggestions(p, a, rules).filter(isOpen).length;
+  const open = appSuggestions(p, a, rules).filter(isOpen);
+  const counts = suggestionCounts(open, "id");
+  const summary = describeCounts(counts, "suggestion");
   return (
     <div className="app-line">
       <Route className="row" href={appUrl(p, a.id)}>
@@ -641,14 +674,13 @@ function AppRow({
         {stamp(a.updatedAt)}
         <ChevronRight />
       </Route>
-      {open > 0 && (
+      {open.length > 0 && (
         <Route
-          className="app-count"
+          className="app-count suggestion-badges"
           href={`${appUrl(p, a.id)}&tab=Suggestions`}
-          aria-label={`${a.name} · ${open} open ${open === 1 ? "suggestion" : "suggestions"}`}
+          aria-label={`${a.name} · ${open.length} open ${open.length === 1 ? "suggestion" : "suggestions"} · ${summary}`}
         >
-          <Sparkles />
-          {open}
+          <SuggestionBadges counts={counts} />
         </Route>
       )}
     </div>

@@ -301,9 +301,27 @@ export const versionRange = safe(64).refine(
   (v) => !!v && validRange(v) !== null,
   "Enter a semver range or * for all versions.",
 );
+// Display priority. A single category keeps severity exclusive to security rules.
+export const suggestionCategory = z.enum([
+  "security-high",
+  "security-medium",
+  "security-low",
+  "improvement",
+  "good-practice",
+]);
+export type SuggestionCategory = z.infer<typeof suggestionCategory>;
+export function bySuggestionPriority(
+  a: { category: SuggestionCategory },
+  b: { category: SuggestionCategory },
+) {
+  return (
+    suggestionCategory.options.indexOf(a.category) - suggestionCategory.options.indexOf(b.category)
+  );
+}
 export const ruleInput = z
   .strictObject({
     title: name,
+    category: suggestionCategory.default("improvement"),
     body: safe(1200).pipe(z.string().min(1)),
     technology: safe(180).pipe(z.string().min(1)),
     ecosystem: name.optional(),
@@ -411,7 +429,7 @@ const project = z
     "Unknown app",
   );
 // Bump when an older browser would strip new fields on a whole-catalog write.
-export const inventoryVersion = 5;
+export const inventoryVersion = 6;
 export const catalog = z
   .object({
     version: z.literal(1),
@@ -550,6 +568,7 @@ export function technologies(p: Project) {
 const builtIns: (Proposal & { id: string })[] = [
   {
     id: "cache-v1",
+    category: "improvement",
     technology: "Next.js",
     range: ">=16.0.0",
     title: "Evaluate Cache Components",
@@ -557,6 +576,7 @@ const builtIns: (Proposal & { id: string })[] = [
   },
   {
     id: "forms-v1",
+    category: "good-practice",
     technology: "React",
     range: ">=19.0.0",
     title: "Review form actions",
@@ -564,6 +584,7 @@ const builtIns: (Proposal & { id: string })[] = [
   },
   {
     id: "image-v1",
+    category: "good-practice",
     technology: "Astro",
     range: ">=5.0.0",
     title: "Check responsive images",
@@ -634,6 +655,13 @@ export function suggestions(p: Project, rules: Rule[] = []) {
 export function isOpen(s: ReturnType<typeof suggestions>[number]) {
   return !s.ignored && !s.completed;
 }
+export function suggestionCounts(open: ReturnType<typeof suggestions>, countBy: "appId" | "id") {
+  const grouped = Map.groupBy(open, (s) => s.category);
+  return suggestionCategory.options.flatMap((category) => {
+    const matches = grouped.get(category);
+    return matches ? [{ category, count: new Set(matches.map((s) => s[countBy])).size }] : [];
+  });
+}
 function agentMatch({
   ignored: _ignored,
   completed: _completed,
@@ -702,6 +730,7 @@ export function agentSnapshot(data: Catalog) {
 // Validate the exported format at the local tool boundary. Strip unknown fields.
 const exportedSuggestion = z.object({
   id,
+  category: ruleInput.shape.category,
   technology: safe(180),
   ecosystem: name.optional(),
   range: safe(64),

@@ -51,7 +51,7 @@ Live clients have eleven read-only tools and fourteen additional tools with edit
 | `list_technologies` | `{"projectId":"forest"}` | Curated stack items grouped by name and version with app counts |
 | `list_services` | `{"service":"GitHub","details":true}` | Service usage, source, purpose and access procedures. An empty app list indicates a project resource. |
 | `list_knowledge` | `{"query":"routing","category":"Finding","details":true}` | App and technology observations. Also supports Prompt, Skill, Design, Infrastructure and Note. |
-| `list_suggestions` | `{"technology":"Node.js"}` | Open rules, their targets and app and project counts |
+| `list_suggestions` | `{"category":"security-high"}` | Open rules by category, their targets and app and project counts |
 | `get_project` | `{"projectId":"forest"}` | Project, services, apps, entries, open suggestions, scans and manifest summaries. Add `includePackages:true` for every declaration. |
 | `get_app` | `{"projectId":"forest","appId":"forest-app-0"}` | One app with its stack, findings, links, services, notes, source and manifest summaries |
 | `preview_suggestion` | `{"rule":{"title":"Review runtime","body":"Verify the production runtime before upgrading.","technology":"Node.js","range":"22.x","requires":"Vercel"}}` | Live only. Pages through open matches without saving, with a default and maximum of 100 apps per page. Follow `nextOffset` until null. Reuse `existingId` when present. |
@@ -150,12 +150,17 @@ Project and app `links` contain up to 24 items with `environment`, optional `lab
 
 ## Reusable suggestions
 
+Set `rule.category` to `improvement` for an optimization or upgrade, `good-practice` for routine guidance, or `security-low`, `security-medium` or `security-high` for a security recommendation with a supported severity. Include the evidence in `source`. Omitted categories default to `improvement`, including on older workspace rules.
+
+`list_suggestions` accepts a `category` filter and lists security rules first, from high to low. When a preview returns an existing ID, it also returns the saved category. Changing a rule’s category in **Manage rules** preserves its ID and all app decisions.
+
 Use the following `rule` for a preview when evaluating a hosting upgrade.
 
 ```json
 {
   "rule": {
     "title": "Review the Node.js runtime",
+    "category": "improvement",
     "body": "Compare the hosting setting with the app engine, run tests on a supported runtime and verify a preview before promotion.",
     "technology": "Node.js",
     "range": "<24",

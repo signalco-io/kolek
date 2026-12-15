@@ -1,6 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import {
+  bySuggestionPriority,
   categories,
   coverage,
   id,
@@ -16,6 +17,7 @@ import {
   safe,
   sameTech,
   type snapshotSchema,
+  suggestionCategory,
   versionMatches,
   versionRange,
 } from "../src/lib/catalog.ts";
@@ -595,8 +597,8 @@ export function registerDiscovery(
   );
   register(
     "suggestions",
-    "Group open suggestions by rule with affected app and project counts. Pass id as suggestionId to list_apps. Technology filters the rule target.",
-    criteria,
+    "Group open suggestions by rule with affected app and project counts. Filter by category or target technology. Pass id as suggestionId to list_apps.",
+    { ...criteria, category: suggestionCategory.optional() },
     (s, f) => {
       const items = select(s, {
         ...f,
@@ -610,6 +612,7 @@ export function registerDiscovery(
             .filter(
               (r) =>
                 (!f.suggestionId || r.id === f.suggestionId) &&
+                (!f.category || r.category === f.category) &&
                 (!f.technology ||
                   (r.ecosystem
                     ? f.technology === r.technology
@@ -624,11 +627,21 @@ export function registerDiscovery(
       return Array.from(
         Map.groupBy(items, (x) => x.r.id),
         ([id, used]) => {
-          const { title, body, range, technology, ecosystem, requires, source, updatedAt } =
-            used[0].r;
+          const {
+            title,
+            category,
+            body,
+            range,
+            technology,
+            ecosystem,
+            requires,
+            source,
+            updatedAt,
+          } = used[0].r;
           return {
             id,
             title,
+            category,
             body,
             range,
             technology,
@@ -640,7 +653,7 @@ export function registerDiscovery(
             projectCount: new Set(used.map((x) => x.p.id)).size,
           };
         },
-      );
+      ).sort(bySuggestionPriority);
     },
   );
 }

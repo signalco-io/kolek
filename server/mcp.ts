@@ -228,9 +228,11 @@ export function tools(store: Store, owner: string, write: boolean) {
             .map((a) => ({ projectId: p.id, project: p.name, appId: a.id, app: a.name })),
         );
         const { rows, total, nextOffset } = paginate(apps, { offset, limit });
+        const visible = existing && (write || total) ? existing : undefined;
         return {
           version,
-          ...(existing && (write || total) ? { existingId: existing.id } : {}),
+          category: visible?.category ?? rule.category,
+          ...(visible && { existingId: visible.id }),
           total,
           apps: rows,
           nextOffset,

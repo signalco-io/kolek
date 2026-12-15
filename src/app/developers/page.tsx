@@ -182,6 +182,7 @@ export default function Developers() {
                     {
                       rule: {
                         title: "Check Node.js compatibility",
+                        category: "improvement",
                         body: "Compare the hosting setting with the app engine and test an upgrade in a preview deployment.",
                         technology: "Node.js",
                         range: "<24",

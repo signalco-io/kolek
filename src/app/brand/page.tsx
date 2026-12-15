@@ -4,7 +4,8 @@ import { Appearance } from "../../components/appearance";
 import { Feedback } from "../../components/feedback";
 import { Logo, Scenery } from "../../components/identity";
 import { LegalLinks } from "../../components/legal-links";
-import { covers } from "../../lib/catalog";
+import { SuggestionBadge } from "../../components/suggestion-badges";
+import { covers, suggestionCategory } from "../../lib/catalog";
 import { publicMetadata } from "../../lib/public-site";
 import "./brand.css";
 
@@ -80,6 +81,18 @@ export default function Brand() {
           Use Ember for the mark and small accents. Keep text and controls high contrast. Always
           pair status colors with a label. Follow the system theme by default. In dark mode use
           charcoal surfaces and light text with the same Ember accent.
+        </p>
+      </section>
+      <section>
+        <h2>Suggestion categories</h2>
+        <div className="suggestion-badges">
+          {suggestionCategory.options.map((category) => (
+            <SuggestionBadge key={category} category={category} />
+          ))}
+        </div>
+        <p>
+          Pair each label with its icon. Show security suggestions first, from high to low. Use blue
+          for improvements and teal for good practices.
         </p>
       </section>
       <section>
