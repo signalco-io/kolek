@@ -563,6 +563,8 @@ test("revision scans retain direct dependency evidence, associations and prior r
     { apps: [{ appId: q.apps[0].id, path: "." }] },
     { apps: [{ appId: b.id, path: "../other" }] },
     { manifests: [manifest, manifest] },
+    { manifests: [{ ...manifest, path: "." }] },
+    { manifests: [{ ...manifest, lockfile: "." }] },
     { manifests: [{ ...manifest, dependencies: [{ ...dep, version: "2.x" }] }] },
     {
       manifests: [{ ...manifest, dependencies: [{ ...dep, version: "", resolution: "declared" }] }],
@@ -691,4 +693,136 @@ test("revision scans retain direct dependency evidence, associations and prior r
   });
   assert.equal(result.removed, 2);
   assert.equal((await call("list_packages", {})).total, 0);
+});
+
+test("compact scan plans and grouped package reads keep resolution gaps and version provenance", async (t) => {
+  const { connect, issue, store, owner } = fixture();
+  const data = structuredClone(sample);
+  await store.create({ id: "catalog", ownerId: owner, data });
+  const { client, call } = await connect(await issue("write"));
+  t.after(() => client.close());
+  const [p, q] = data.projects;
+  const [a, b] = p.apps;
+  const packageName = "the-kit";
+  const first = { name: packageName, scope: "runtime", version: "1.2.3", resolution: "locked" };
+  const manifest = {
+    path: "package.json",
+    appIds: [a.id, b.id],
+    lockfile: "pnpm-lock.yaml",
+    ecosystem: "npm",
+    dependencies: [first],
+  };
+  const peer = {
+    ...manifest,
+    path: "packages/ui/package.json",
+    appIds: [b.id],
+    dependencies: [
+      { ...first, scope: "peer", resolution: "unknown", version: "", constraint: "^1" },
+      { ...first, alias: "local-kit", resolution: "workspace", version: "" },
+    ],
+  };
+  const scan = { revision: "a".repeat(40), coverage: "source", summary: "Reviewed dependencies." };
+  const input = {
+    projectId: p.id,
+    repository: { fullName: "example/pines", defaultBranch: "main", visibility: "public" },
+    scan,
+  };
+  const { version } = await call("list_repositories", { compact: true });
+  const stored = await call("record_scan", { ...input, version, manifests: [manifest, peer] });
+  const short = await call("list_repositories", { compact: true });
+  assert.deepEqual(short.repositories[0].latest, {
+    revision: scan.revision,
+    coverage: "source",
+    checkedAt: stored.updatedAt,
+  });
+  assert.equal(short.repositories[0].projectId, p.id);
+  assert.equal(short.repositories[0].lastSourceCheckedAt, stored.updatedAt);
+  assert.equal(short.repositories[0].staleManifestCount, 0);
+  assert.equal(short.repositories[0].manifestCount, 2);
+  assert(!("activity" in short.repositories[0]));
+  const next = {
+    ...input,
+    version: stored.version,
+    unchangedPaths: [manifest.path],
+    scan: { ...scan, revision: "b".repeat(40), coverage: "partial" },
+  };
+  for (const edit of [
+    { unchangedPaths: ["missing.json"] },
+    { unchangedPaths: [manifest.path, manifest.path] },
+    { manifests: [manifest] },
+    { removedPaths: [manifest.path] },
+    { scan: { ...next.scan, coverage: "metadata" } },
+  ])
+    await call("record_scan", { ...next, ...edit }, true);
+  const updated = await call("record_scan", next);
+  assert.equal(updated.changed + updated.removed + updated.added, 0);
+  const fresh = (await call("list_packages", { stale: false })).packages;
+  assert.equal(fresh.length, 1);
+  assert.equal(fresh[0].revision, next.scan.revision);
+  assert.equal(fresh[0].updatedAt, stored.updatedAt);
+  assert.deepEqual(fresh[0].appIds, manifest.appIds);
+  assert.equal(
+    (await call("list_repositories", { compact: true })).repositories[0].staleManifestCount,
+    1,
+  );
+  const second = {
+    ...manifest,
+    appIds: [q.apps[0].id],
+    dependencies: [{ ...first, version: "2.4.0", alias: "new-kit" }],
+  };
+  const sameName = {
+    ...second,
+    path: "tools/requirements.txt",
+    ecosystem: "PyPI",
+    dependencies: [{ ...first, version: "3.0.0", resolution: "declared" }],
+    lockfile: undefined,
+  };
+  await call("record_scan", {
+    ...input,
+    projectId: q.id,
+    version: updated.version,
+    repository: { ...input.repository, fullName: "example/more-pines" },
+    manifests: [second, sameName],
+  });
+  const query = { grouped: true, packageName };
+  const page = await call("list_packages", { ...query, limit: 1 });
+  assert.equal(page.total, 2);
+  assert.equal(page.nextOffset, 1);
+  const both = [
+    ...page.packages,
+    ...(await call("list_packages", { ...query, offset: page.nextOffset })).packages,
+  ];
+  assert.deepEqual(
+    both.find((x: { ecosystem: string }) => x.ecosystem === "npm"),
+    {
+      name: packageName,
+      ecosystem: "npm",
+      versions: ["1.2.3", "2.4.0"],
+      declarationCount: 4,
+      projectCount: 2,
+      appCount: 3,
+      unresolvedCount: 1,
+      workspaceCount: 1,
+      staleCount: 2,
+    },
+  );
+  const one = await call("list_packages", { ...query, alias: "new-kit", range: ">=2" });
+  assert.deepEqual(one.packages, [
+    {
+      name: packageName,
+      ecosystem: "npm",
+      versions: ["2.4.0"],
+      declarationCount: 1,
+      projectCount: 1,
+      appCount: 1,
+    },
+  ]);
+  assert.deepEqual(
+    (await call("list_packages", { ...query, stale: true })).packages[0].versions,
+    [],
+  );
+  assert.equal(
+    (await call("list_packages", { ...query, scope: "peer" })).packages[0].unresolvedCount,
+    1,
+  );
 });

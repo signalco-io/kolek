@@ -5,6 +5,7 @@ import {
   coverage,
   id,
   lifecycle,
+  manifestPath,
   manifestsFor,
   name,
   observations,
@@ -14,7 +15,6 @@ import {
   safe,
   sameTech,
   type snapshotSchema,
-  sourcePath,
   versionMatches,
   versionRange,
 } from "../src/lib/catalog.ts";
@@ -229,7 +229,7 @@ export function registerDiscovery(
   }
   register(
     "repositories",
-    "Find scan targets by owner/name, project, visibility, coverage or checkedBefore (UTC). Use stale for manifests from earlier revisions or sourceCheckedBefore for repositories without a full review since that time. Returns latest revision, scan time, limits of evidence and dependency counts. Use history for the last 12 scans and manifests for file summaries.",
+    "Find scan targets by owner/name, project, visibility, coverage or checkedBefore (UTC). Use stale for manifests from earlier revisions or sourceCheckedBefore for repositories without a full review since that time. Returns latest revision, scan time, limits of evidence and dependency counts. Use compact for revision checks, history for the last 12 scans and manifests for file summaries.",
     {
       ...page,
       projectId: id.optional(),
@@ -239,6 +239,7 @@ export function registerDiscovery(
       checkedBefore: z.iso.datetime().optional(),
       sourceCheckedBefore: z.iso.datetime().optional(),
       stale: z.boolean().optional(),
+      compact: z.boolean().optional(),
       history: z.boolean().optional(),
       manifests: z.boolean().optional(),
     },
@@ -265,11 +266,13 @@ export function registerDiscovery(
             )
             .map(({ manifests, scans, ...r }) => {
               const { paths, ...latest } = scans[0];
+              const { revision, coverage, checkedAt } = latest;
+              const { activity, ...repo } = r;
               return {
                 projectId: p.id,
-                project: p.name,
-                ...r,
-                latest,
+                ...repo,
+                ...(f.compact ? {} : { project: p.name, activity }),
+                latest: f.compact ? { revision, coverage, checkedAt } : latest,
                 lastSourceCheckedAt: scans.find((x) => x.coverage === "source")?.checkedAt ?? null,
                 staleManifestCount: manifests.filter((m) => m.revision !== latest.revision).length,
                 manifestCount: manifests.length,
@@ -295,7 +298,7 @@ export function registerDiscovery(
   );
   register(
     "packages",
-    "Read direct dependencies by exact registry name (alias filters the installed name), ecosystem, scope, resolution, version range or exactVersion (including four-part versions), manifest path, repository, project or linked app. Each row cites a file and revision. Empty versions are unknown. Repository-only packages have no app IDs.",
+    "Read direct dependencies by exact registry name (alias filters the installed name), ecosystem, scope, resolution, version range or exactVersion (including four-part versions), manifest path, repository, project or linked app. Each row cites a file and revision. Use grouped for one row per ecosystem and registry name with observed versions and counts after filtering. Omit grouped for full evidence. Empty versions have no exact resolution. Repository-only packages have no app IDs.",
     {
       ...page,
       projectId: id.optional(),
@@ -306,13 +309,14 @@ export function registerDiscovery(
       scope: name.optional(),
       resolution: resolution.optional(),
       alias: packageName.optional(),
+      grouped: z.boolean().optional(),
       exactVersion: safe(72).optional(),
       stale: z.boolean().optional(),
       range: versionRange.optional(),
-      path: sourcePath.optional(),
+      path: manifestPath.optional(),
     },
-    (s, f) =>
-      s.projects
+    (s, f) => {
+      const declarations = s.projects
         .filter((p) => !f.projectId || p.id === f.projectId)
         .flatMap((p) =>
           manifestsFor(p, f.appId)
@@ -348,7 +352,29 @@ export function registerDiscovery(
                   ...d,
                 })),
             ),
-        ),
+        );
+      if (!f.grouped) return declarations;
+      const groups = Map.groupBy(declarations, (d) =>
+        JSON.stringify([d.ecosystem.toLowerCase(), d.name]),
+      );
+      return Array.from(groups.values(), (rows) => {
+        const { name, ecosystem } = rows[0];
+        const unresolved = rows.filter((d) => d.resolution === "unknown").length;
+        const workspace = rows.filter((d) => d.resolution === "workspace").length;
+        const stale = rows.filter((d) => d.stale).length;
+        return {
+          name,
+          ecosystem,
+          versions: [...new Set(rows.map((d) => d.version).filter(Boolean))].sort(),
+          declarationCount: rows.length,
+          projectCount: new Set(rows.map((d) => d.projectId)).size,
+          appCount: new Set(rows.flatMap((d) => d.appIds)).size,
+          ...(unresolved ? { unresolvedCount: unresolved } : {}),
+          ...(workspace ? { workspaceCount: workspace } : {}),
+          ...(stale ? { staleCount: stale } : {}),
+        };
+      }).sort((a, b) => a.ecosystem.localeCompare(b.ecosystem) || a.name.localeCompare(b.name));
+    },
   );
   register(
     "knowledge",

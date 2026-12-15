@@ -8,6 +8,7 @@ import {
   type Repository,
   sameTech,
 } from "../lib/catalog";
+import { AgentPrompt } from "./agent-prompt";
 import { stamp } from "./date";
 import { appUrl, projectUrl, Route, useQuery } from "./navigation";
 
@@ -100,7 +101,10 @@ function RepositoryRow({ p, r, detail }: { p: Project; r: Repository; detail: bo
       <summary>
         <GitBranch />
         <span className="grow">
-          <strong>{r.fullName}</strong>
+          <strong>
+            {r.fullName.split("/")[0]}/<wbr />
+            {r.fullName.split("/")[1]}
+          </strong>
           <small>
             {detail ? "" : `${p.name} · `}
             {r.visibility}
@@ -190,13 +194,26 @@ export function Repositories({
   detail?: boolean;
 }) {
   const [query, filter] = useState("");
-  const [status, setStatus] = useQuery("coverage", ["All", ...Object.values(level)]);
-  const all = projects.flatMap((p) => (p.repositories ?? []).map((r) => ({ p, r })));
+  const [status, setStatus] = useQuery("coverage", [
+    "All",
+    ...Object.values(level),
+    "Earlier manifests",
+  ]);
+  const all = projects.flatMap((p) =>
+    (p.repositories ?? []).map((r) => ({
+      p,
+      r,
+      stale: r.manifests.some((m) => m.revision !== r.scans[0].revision),
+    })),
+  );
   if (detail && !all.length) return null;
+  const attention = all.filter(({ r, stale }) => stale || r.scans[0].coverage !== "source").length;
   const list = all
     .filter(
-      ({ p, r }) =>
-        (detail || status === "All" || level[r.scans[0].coverage] === status) &&
+      ({ p, r, stale }) =>
+        (detail ||
+          status === "All" ||
+          (status === "Earlier manifests" ? stale : level[r.scans[0].coverage] === status)) &&
         [
           p.name,
           r.fullName,
@@ -205,6 +222,7 @@ export function Repositories({
           r.fork ? "fork" : "",
           r.archived ? "archived" : "",
           r.scans[0].summary,
+          r.scans[0].limitations,
           ...r.scans.map((s) => s.revision),
           ...r.manifests.map((m) => m.path),
         ]
@@ -227,11 +245,18 @@ export function Repositories({
         <>
           <div className="heading spread">
             <h1>Repositories</h1>
-            <small>
-              {list.length} of {all.length}
-            </small>
+            {!!all.length && <AgentPrompt projects={projects} review />}
           </div>
-          <p>Oldest scan first. Open a repository to see evidence, gaps and changes.</p>
+          <p className="scan-overview">
+            {list.length} of {all.length} · Oldest scan first
+            {attention > 0 && (
+              <span>
+                {" "}
+                · {attention} {attention === 1 ? "repository needs" : "repositories need"} a source
+                review
+              </span>
+            )}
+          </p>
           <div className="app-filter">
             <label className="search-field">
               <Search />
@@ -249,8 +274,13 @@ export function Repositories({
             >
               <option value="All">All scans</option>
               {Object.values(level).map((l) => (
-                <option key={l}>{l}</option>
+                <option key={l} value={l}>
+                  {l} ({all.filter(({ r }) => level[r.scans[0].coverage] === l).length})
+                </option>
               ))}
+              <option value="Earlier manifests">
+                Earlier manifests ({all.filter((x) => x.stale).length})
+              </option>
             </select>
           </div>
         </>
@@ -290,6 +320,12 @@ function ManifestSource({ repository, m }: { repository: string; m: Manifest }) 
   );
 }
 
+const resolutionLabels = {
+  locked: "Locked",
+  declared: "Exact declaration",
+  workspace: "Workspace",
+  unknown: "Unresolved",
+};
 function packages(projects: Project[], appId?: string) {
   return projects.flatMap((p) =>
     manifestsFor(p, appId).flatMap(({ repository, manifest: m }) =>
@@ -300,7 +336,7 @@ function packages(projects: Project[], appId?: string) {
 function PackageRow({ items }: { items: ReturnType<typeof packages> }) {
   const [expanded, expand] = useState(false);
   const first = items[0];
-  const versions = Map.groupBy(items, (x) => x.d.version || "Unresolved");
+  const versions = Map.groupBy(items, (x) => x.d.version || resolutionLabels[x.d.resolution]);
   const count = new Set(items.flatMap((x) => x.m.appIds)).size;
   return (
     <details className="tech-group" onToggle={(e) => expand(e.currentTarget.open)}>
@@ -357,12 +393,19 @@ function PackageRow({ items }: { items: ReturnType<typeof packages> }) {
 export function Packages({ projects, appId }: { projects: Project[]; appId?: string }) {
   const [query, filter] = useState("");
   const all = packages(projects, appId);
-  const choices = [...new Set(all.map(({ m }) => m.ecosystem))].sort();
+  const choices = [
+    ...new Map(all.map(({ m }) => [m.ecosystem.toLowerCase(), m.ecosystem])).values(),
+  ].sort();
   const [kind, select] = useQuery("ecosystem", ["", ...choices]);
+  const [resolution, setResolution] = useQuery("resolution", [
+    "",
+    ...Object.keys(resolutionLabels),
+  ]);
   const term = query.trim().toLowerCase();
   const items = all.filter(
     ({ p, m, repository, d }) =>
-      (!kind || m.ecosystem === kind) &&
+      (!kind || sameTech(m.ecosystem, kind)) &&
+      (!resolution || d.resolution === resolution) &&
       (!term ||
         [
           p.name,
@@ -380,12 +423,12 @@ export function Packages({ projects, appId }: { projects: Project[]; appId?: str
           .toLowerCase()
           .includes(term)),
   );
-  const groups = Array.from(Map.groupBy(items, (x) => [x.m.ecosystem, x.d.name].join(":"))).sort(
-    (a, b) => a[1][0].d.name.localeCompare(b[1][0].d.name),
-  );
+  const groups = Array.from(
+    Map.groupBy(items, (x) => [x.m.ecosystem.toLowerCase(), x.d.name].join(":")),
+  ).sort((a, b) => a[1][0].d.name.localeCompare(b[1][0].d.name));
   return (
     <>
-      <div className="app-filter">
+      <div className="app-filter package-filters">
         <label className="search-field">
           <Search />
           <input
@@ -403,6 +446,18 @@ export function Packages({ projects, appId }: { projects: Project[]; appId?: str
           <option value="">All ecosystems</option>
           {choices.map((v) => (
             <option key={v}>{v}</option>
+          ))}
+        </select>
+        <select
+          aria-label="Version evidence"
+          value={resolution}
+          onChange={(e) => setResolution(e.target.value)}
+        >
+          <option value="">All evidence</option>
+          {Object.entries(resolutionLabels).map(([v, label]) => (
+            <option key={v} value={v}>
+              {label}
+            </option>
           ))}
         </select>
       </div>

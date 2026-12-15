@@ -245,11 +245,15 @@ export const dependencyInput = z
     (p) => !!p.version === (p.resolution === "locked" || p.resolution === "declared"),
     "Use an exact numeric version for locked and declared dependencies only.",
   );
+export const manifestPath = sourcePath.refine(
+  (p) => p !== ".",
+  "Provide a file path relative to the repository root.",
+);
 export const scanManifest = z
   .strictObject({
-    path: sourcePath,
+    path: manifestPath,
     ecosystem: name,
-    lockfile: sourcePath.optional(),
+    lockfile: manifestPath.optional(),
     appIds: z.array(id).max(128).optional(),
     dependencies: z.array(dependencyInput).max(1000),
   })
