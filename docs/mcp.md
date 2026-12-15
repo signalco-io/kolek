@@ -5,7 +5,7 @@
 1. Register or sign in with a passkey. Your workspace opens automatically, including any preloaded projects. Open **Account**.
 2. Choose **Manage MCP access**. Use one name per client. Leave edits off for read-only access. Enable edits only for clients you trust with every project in the workspace.
 3. Create a token. Copy it once to the client’s secret store and choose **Done**. Tokens expire after 90 days. Revoke them from this panel at any time. Signing out of the web app leaves agent access in place.
-4. Choose Streamable HTTP and the exact endpoint shown in the panel. Use a bearer token in the Authorization header. No interactive OAuth flow is provided. Keep credentials out of URLs, prompts, project data and shared client configuration.
+4. Choose Streamable HTTP and the exact endpoint shown in the panel. Use a bearer token in the Authorization header. Keep credentials out of URLs, prompts, project data and shared client configuration.
 
 Codex clients can read the token from the `KOLEK_MCP_TOKEN` environment variable. Provide it through your secret manager in the environment that launches the client, then register the endpoint.
 
@@ -14,6 +14,25 @@ codex mcp add kolek --url https://kolek-seven.vercel.app/api/mcp/ --bearer-token
 ```
 
 For another host use its production origin. Keep the final slash. The endpoint accepts POST only and uses stateless JSON responses. Previews have no cloud access.
+
+## Discovery and local OAuth
+
+The [OpenAPI document](https://kolek-seven.vercel.app/openapi.json) describes the two HTTP operations, including JSON-RPC examples, tool schemas, status codes and the form for exchanging a code. The [MCP manifest](https://kolek-seven.vercel.app/.well-known/mcp.json) lists the available tools, prompts and resources. Both are generated from the server at build time without connecting to a workspace. Use authenticated `tools/list` to see the caller’s permissions.
+
+From a trusted checkout, install the locked dependencies with Node.js 26 and pnpm 11.29.0. For a single interactive read, run the following command and open the printed URL on the same device. Verify the callback and workspace before granting access.
+
+```sh
+node scripts/kolek.ts --authorize list_projects '{"compact":true}'
+```
+
+The CLI asks for read access, prints JSON to stdout and keeps the token in memory. Treat the results and authorization link as private. Each approval uses an agent slot until expiry or revocation. For repeated queries provide a read-only `KOLEK_MCP_TOKEN` through your secret manager and omit `--authorize`. Use `node scripts/kolek.ts tools` to see supported commands. To target your own HTTPS installation, set `KOLEK_SITE_ORIGIN` before launching the client. Check the destination before providing a token.
+
+### Connect a native client
+
+1. Read the protected resource URL in the HTTP 401 challenge, or request `/.well-known/oauth-protected-resource/api/mcp/`. Verify the resource and issuer against the intended origin. Read `/.well-known/oauth-authorization-server` from that issuer.
+2. Use the pre-registered public client `kolek-local`. Bind an available loopback port between 1024 and 65535 at `http://127.0.0.1:PORT/callback`. Generate independent random state and a PKCE verifier. Use base64url without padding for the SHA-256 challenge.
+3. Open `/authorize/` with `client_id`, `redirect_uri`, `response_type=code`, `code_challenge`, `code_challenge_method=S256`, `state`, `scope` and `resource`. Request exactly one scope, either `read` or `write` (includes reads). The resource is the full HTTPS MCP URL including the trailing slash. The browser requires a passkey session and explicit permission for the entire workspace.
+4. Verify `state` and `iss` on return. Stop on `error=access_denied`. Within 120 seconds POST the code, verifier, client ID, original redirect URI and resource with `grant_type=authorization_code` as form data to `/api/token/`. See the [CLI implementation](../scripts/kolek.ts) for exact fields. The token can be revoked in Account and expires in one hour. Reauthorize for another hour. Dynamic registration, arbitrary callbacks and refresh tokens are unsupported.
 
 ## Read the inventory
 

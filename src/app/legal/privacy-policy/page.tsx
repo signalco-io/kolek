@@ -102,8 +102,11 @@ export default function Privacy() {
       <h2>How long we keep data</h2>
       <ul>
         <li>
-          Sign-in challenges expire after three minutes and sessions after eight hours. Agent tokens
-          expire after 90 days or on earlier revocation.
+          Sign-in challenges expire after three minutes and sessions after eight hours. Tokens
+          created in Account expire after 90 days. Local OAuth access expires after one hour. You
+          can revoke either earlier. For local authorization, the server stores a one-time code hash
+          with the workspace, callback, requested permissions, resource and proof key challenge for
+          up to two minutes.
         </li>
         <li>
           Account records and the current inventory have no automatic inactivity expiry. Changes

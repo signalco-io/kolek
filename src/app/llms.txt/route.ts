@@ -22,6 +22,14 @@ Use Kolek to find an app's repository and runtime, compare versions across apps,
 
 Use Streamable HTTP POST at ${site}api/mcp/ with a bearer credential from Account → Manage MCP access. Keep the trailing slash. The endpoint requires authentication. Never request a token in chat.
 
+## Kolek MCP API and command line
+
+- [OpenAPI 3.1](${site}openapi.json): HTTP operations, tool arguments, output schemas and errors.
+- [MCP manifest](${site}.well-known/mcp.json): Transport, tool permissions, prompts and resources.
+- [Protected resource](${site}.well-known/oauth-protected-resource/api/mcp/): Resource URL and scopes.
+- [OAuth metadata](${site}.well-known/oauth-authorization-server): Local clients use the authorization code flow with S256 PKCE. Ask for read unless edits are authorized.
+- [Kolek CLI](${site}developers/#cli): Run read-only queries from a trusted checkout.
+
 ## Skills
 
 - [Inventory](${repo}/blob/main/.agents/skills/kolek-inventory/SKILL.md): Review source and record verified changes.

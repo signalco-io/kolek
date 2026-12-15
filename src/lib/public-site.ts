@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 
-import { siteOrigin } from "./site";
+import { hostedOrigin, siteOrigin } from "./site";
 export const site = new URL(siteOrigin);
 
 export const repo = "https://github.com/signalco-io/kolek";
@@ -54,6 +54,20 @@ export const product = {
   url: site.href,
   image: new URL("/brand/mark.png", site).href,
   sameAs: repo,
+  ...(siteOrigin === hostedOrigin
+    ? {
+        author: {
+          "@type": "Organization",
+          name: "Signalco",
+          url: "https://github.com/signalco-io",
+          contactPoint: {
+            "@type": "ContactPoint",
+            contactType: "Kolek support",
+            email: "kolek@signalco.io",
+          },
+        },
+      }
+    : {}),
   license: `${repo}/blob/main/LICENSE`,
   featureList: [
     "Project and app inventory",

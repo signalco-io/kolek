@@ -85,3 +85,18 @@ test("MCP describes initialization, errors and the public PKCE token exchange", 
     "resource",
   ]);
 });
+
+test("the issuer, resource and OpenAPI security scheme agree", async ({ request }) => {
+  const server = await discover(request, "/.well-known/oauth-authorization-server.json");
+  const resource = await discover(request, "/.well-known/oauth-protected-resource.json");
+  const spec = await discover(request, "/openapi.json");
+  const flow = spec.components.securitySchemes.oauth2.flows.authorizationCode;
+  expect(server.issuer).toBe(spec.servers[0].url);
+  expect(server.authorization_endpoint).toBe(flow.authorizationUrl);
+  expect(server.token_endpoint).toBe(flow.tokenUrl);
+  expect(server.code_challenge_methods_supported).toEqual(["S256"]);
+  expect(server.scopes_supported).toEqual(Object.keys(flow.scopes));
+  expect(resource.resource).toBe(`${server.issuer}/api/mcp/`);
+  expect(resource.authorization_servers).toEqual([server.issuer]);
+  expect(resource.scopes_supported).toEqual(server.scopes_supported);
+});

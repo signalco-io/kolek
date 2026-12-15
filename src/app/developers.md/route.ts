@@ -3,11 +3,17 @@ import { repo, site } from "../../lib/public-site";
 export const dynamic = "force-static";
 export function GET() {
   return new Response(
-    `# Connect an agent to Kolek
+    `# Kolek MCP API developer guide
 
 [Sign in](${site}) with your passkey and open Account → Manage MCP access. A token covers every project in the workspace. Start with read access. Enable edits only for trusted clients. Store the token once in the client's secret store. Revoke unused access in Account.
 
 Connect using Streamable HTTP at ${site}api/mcp/ with a bearer token in the Authorization header. Keep the trailing slash. Preview deployments have no cloud access.
+
+## Discovery and local access
+
+Read the [MCP manifest](${site}.well-known/mcp.json) and [OpenAPI contract](${site}openapi.json). The [resource metadata](${site}.well-known/oauth-protected-resource/api/mcp/) links to the issuer. See the [authorization server metadata](${site}.well-known/oauth-authorization-server) for supported methods.
+
+From a trusted checkout, install locked dependencies and run \`node scripts/kolek.ts --authorize list_projects\`. The read-only CLI uses the registered public client kolek-local, a loopback callback and S256 PKCE. Verify the callback in your browser and approve only a request you initiated. Local access lasts one hour. Revoke it under Account. [Integration details](${site}developers/#oauth).
 
 ## Find an app
 

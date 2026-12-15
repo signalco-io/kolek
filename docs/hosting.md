@@ -6,13 +6,13 @@ Run Node.js 26 with pnpm 11.29.0, install the locked dependencies and run `pnpm 
 
 Link previews use the public Kolek mark at `https://kolek-seven.vercel.app/brand/mark.png` by default. To serve the preview from your own host, set `KOLEK_SITE_ORIGIN` to its HTTPS origin before building.
 
-The Signalco Vercel project uses the repository root, the Other preset and [vercel.json](../vercel.json). Git integration builds main for production. The static export and [Vercel Node functions](https://vercel.com/docs/functions/runtimes/node-js) in `api/cloud.ts` and `api/mcp.ts` deploy together. They run in Dublin only on requests. GitHub Actions runs tests independently. Builds and traffic can incur charges.
+The Signalco Vercel project uses the repository root, the Other preset and [vercel.json](../vercel.json). Git integration builds main for production. The static export and [Vercel Node functions](https://vercel.com/docs/functions/runtimes/node-js) in `api/cloud.ts`, `api/mcp.ts` and `api/token.ts` deploy together. They run in Dublin only on requests. GitHub Actions runs tests independently. Builds and traffic can incur charges.
 
 ### Public discovery
 
 Set `KOLEK_SITE_ORIGIN` before the build to publish canonical links, MCP instructions, the sitemap and link previews for your public origin. Use a URL without a path, query or credentials. Public files are generated at build time without connecting to any inventory.
 
-On Vercel the three routes `/`, `/developers/` and `/brand/` serve static Markdown when the client asks for `text/markdown` first. The corresponding files are `/home.md`, `/developers.md` and `/brand.md`. Both variants send `Vary: Accept`. Missing paths return HTTP 404 in HTML or Markdown. Keep the two API routes and real files ahead of the error handlers. On other hosts configure the same routing separately. The local static server only serves the files.
+On Vercel the three routes `/`, `/developers/` and `/brand/` serve static Markdown when the client asks for `text/markdown` first. The corresponding files are `/home.md`, `/developers.md` and `/brand.md`. Both variants send `Vary: Accept`. Missing paths return HTTP 404 in HTML or Markdown. Keep the three API routes and real files ahead of the error handlers. On other hosts configure the same routing separately. The local static server only serves the files.
 
 After deployment, request a page with both Accept values in both orders. Check the response type, Vary header and body, then repeat for a nonexistent path. Check that the sitemap only lists public pages. No credentials are needed.
 
@@ -22,6 +22,8 @@ curl -i -H 'Accept: text/html' https://kolek-seven.vercel.app/
 curl -i -H 'Accept: text/markdown' https://kolek-seven.vercel.app/missing-check
 curl -i -H 'Accept: text/html' https://kolek-seven.vercel.app/missing-check
 ```
+
+The [OAuth guide](mcp.md#discovery-and-local-oauth) covers local clients. On a custom host, make the build-time `KOLEK_SITE_ORIGIN` equal the production `KOLEK_ORIGIN`. Route `/api/token/` to the token function. Serve the exported OAuth JSON files under `/.well-known/` at the matching extensionless URLs and map `/.well-known/oauth-protected-resource/api/mcp/` to the resource document. Preserve trailing slashes on OAuth endpoints. Serve the consent page at `/authorize/` with the security headers in vercel.json. Keep query strings out of logs. The endpoint stores only short-lived code records and hashed agent credentials in the existing Cosmos container. No new infrastructure or scheduled work is needed.
 
 ## Public policies and search
 

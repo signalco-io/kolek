@@ -16,6 +16,10 @@ Kolek keeps a project's apps, stack, infrastructure notes and decisions together
 - Connect an agent to [live MCP](docs/mcp.md) with read-only or edit access. Choose **Add or update with AI** to copy a prompt for the [Kolek skills](docs/mcp.md#agent-skills), select a saved prompt or add your own instructions. Agents can refresh a repository, prepare artwork and verify improvements without putting source code in the workspace.
 - The appearance follows your system by default. Choose light or dark for a browser-specific override.
 
+### Query from a terminal
+
+After installing dependencies, run `node scripts/kolek.ts --authorize list_projects` to review access in your browser and run one read-only query. See the [CLI and OAuth guide](docs/mcp.md#discovery-and-local-oauth), [OpenAPI document](https://kolek-seven.vercel.app/openapi.json) and [MCP manifest](https://kolek-seven.vercel.app/.well-known/mcp.json). Keep results private.
+
 ## Where your data lives
 
 Kolek opens your [private cloud workspace](docs/hosting.md) after sign-in. Edits save directly to Azure Cosmos DB. Open **Account** or select the workspace name in the sidebar to reach **Workspace settings**. Edit **Workspace name** and choose **Save name** to rename it.
