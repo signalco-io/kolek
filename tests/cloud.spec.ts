@@ -113,8 +113,12 @@ test("register a virtual passkey, save automatically, back up, sign out, sign in
   await button("Create passkey").click();
   await expect(page.getByText(/valid, unused invitation/)).toBeVisible();
   await page.getByRole("link", { name: "Sign in", exact: true }).click();
+  await page.getByRole("link", { name: "Workspace access" }).click();
+  await expect(page).toHaveURL(`${origin}/#access`);
   await button("Sign in with passkey").click();
   await expect(page.getByRole("article")).toHaveCount(preload ? 6 : 1);
+  await expect(account).toBeInViewport();
+  await expect(page).toHaveURL(`${origin}/`);
   await account.click();
   await expect(page.getByLabel("Workspace name")).toHaveValue("Cloudberry");
   await button("Load backup").click();

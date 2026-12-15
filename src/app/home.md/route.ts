@@ -1,4 +1,4 @@
-import { description, repo, site } from "../../lib/public-site";
+import { description, exampleQuestions, repo, site } from "../../lib/public-site";
 
 export const dynamic = "force-static";
 export function GET() {
@@ -13,6 +13,12 @@ ${description}
 - Compare declared and locked dependency versions across repositories. Read the source and date behind each finding.
 - Document services and how to request access. Leave credentials in their own secret store.
 - Check which apps match an upgrade suggestion. Review each match, ignore it or verify and record the result.
+
+## Example workspace
+
+[Explore the sample projects](${site}#examples) without signing in. The examples below use fictional data.
+
+${exampleQuestions.map(({ question, answer }) => `- **${question}** ${answer}`).join("\n")}
 
 ## Connect an agent
 

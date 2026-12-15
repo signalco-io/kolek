@@ -58,9 +58,9 @@
   background: var(--side);
 }
 .landing {
-  width: min(100%, 1080px);
+  width: min(100%, 1120px);
   margin: auto;
-  padding: clamp(36px, 5vw, 76px) 0;
+  padding: clamp(36px, 4vw, 60px) 0 clamp(36px, 5vw, 64px);
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(330px, 38%);
   align-items: center;
@@ -80,7 +80,7 @@
 }
 .landing-links {
   display: flex;
-  gap: 4px 24px;
+  gap: 4px 20px;
   flex-wrap: wrap;
   margin-top: 22px;
 }
@@ -88,27 +88,118 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  color: var(--secondary);
   min-height: 40px;
   font-weight: 550;
 }
-.landing-links a:first-child,
-.landing-features a {
+.landing-links .button {
+  font-size: 14px;
+  padding-inline: 16px;
+  gap: 10px;
+}
+.landing-links a:not(.button) {
   color: var(--hint);
 }
-.landing-links a:hover,
-.landing-features a,
+.landing-links a:not(.button):hover,
 .auth-switch a:hover {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-.landing-features {
+.landing > section:not(.access-panel) {
   grid-column: 1 / -1;
+}
+.landing-examples,
+.landing-agent,
+.landing-end {
+  padding-top: clamp(36px, 5vw, 64px);
+  border-top: 1px solid var(--line);
+}
+.landing-examples h2,
+.landing-agent h2,
+.landing-end h2 {
+  font-size: clamp(28px, 3vw, 38px);
+  letter-spacing: -0.045em;
+  line-height: 1.15;
+  text-wrap: balance;
+}
+.landing-examples > p,
+.landing-agent > div > p,
+.landing-end p {
+  margin-top: 12px;
+  font-size: 16px;
+  text-wrap: pretty;
+}
+.example-projects,
+.landing-features {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: clamp(28px, 4vw, 54px);
-  padding-top: clamp(28px, 4vw, 46px);
+  gap: 24px;
+}
+.example-projects {
+  margin-top: 30px;
+  align-items: start;
+}
+.landing summary {
+  cursor: pointer;
+  list-style: none;
+}
+.landing summary::-webkit-details-marker {
+  display: none;
+}
+.landing summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -3px;
+  border-radius: var(--round);
+}
+.landing details[open] summary .lucide-chevron-down {
+  transform: rotate(180deg);
+}
+.example-projects :is(.cover, .card-body, strong) {
+  display: block;
+}
+.example-projects .emblem {
+  margin-top: -24px;
+  position: relative;
+}
+.example-projects strong {
+  margin-top: 12px;
+  font-size: 20px;
+  letter-spacing: -0.03em;
+}
+.example-projects small {
+  margin: 4px 0 16px;
+  font-size: 13px;
+}
+@container (max-width: 276px) {
+  .example-projects small {
+    min-height: 3em;
+  }
+}
+.example-projects .card-foot {
+  align-items: center;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--secondary);
+}
+.example-projects summary:hover .card-foot,
+.example-questions summary:hover {
+  color: var(--hint);
+}
+.example-projects dl {
+  margin: 0 19px;
+}
+.example-projects dl > div {
+  padding: 12px 0;
   border-top: 1px solid var(--line);
+}
+.example-projects dt {
+  font-weight: 550;
+}
+.example-projects dd {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--secondary);
+  line-height: 1.6;
+  text-wrap: pretty;
 }
 .landing-features h2 {
   display: flex;
@@ -123,13 +214,57 @@
 }
 .landing-features p {
   text-wrap: pretty;
+  font-size: 15px;
+}
+.landing-features code {
+  color: var(--ink);
+  font-size: 0.9em;
+}
+.landing-agent {
+  display: grid;
+  grid-template-columns: 2fr 3fr;
+  gap: clamp(42px, 8vw, 112px);
+}
+.example-questions {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--round);
+  box-shadow: var(--shadow);
+  align-self: start;
+}
+.example-questions details + details {
+  border-top: 1px solid var(--line);
+}
+.example-questions summary {
+  font-size: 16px;
+  letter-spacing: -0.015em;
+  font-weight: 550;
+  padding: 20px 24px;
+}
+.example-questions p {
+  padding: 0 48px 20px 24px;
+  text-wrap: pretty;
+  font-size: 15px;
+}
+.landing-end {
+  gap: 32px;
+  flex-wrap: wrap;
+}
+.landing-end p {
+  max-width: 58ch;
+}
+.landing-end .landing-links {
+  margin: 0;
+}
+#access {
+  scroll-margin-top: 32px;
 }
 @media (max-width: 800px) {
   .landing {
     width: min(100%, 465px);
     grid-template-columns: minmax(0, 1fr);
     gap: 32px;
-    padding-block: 28px 42px;
+    padding-block: 28px 36px;
   }
   .landing-intro h1 {
     font-size: clamp(36px, 9.5vw, 46px);
@@ -138,10 +273,21 @@
     margin-top: 15px;
     font-size: 16px;
   }
-  .landing-links {
-    margin-top: 10px;
+  .landing-end {
+    gap: 20px;
   }
+  .landing-links {
+    margin-top: 16px;
+    column-gap: 14px;
+  }
+  .landing-links .button {
+    padding-inline: 10px;
+    gap: 6px;
+  }
+  .example-projects,
+  .landing-agent,
   .landing-features {
+    gap: 24px;
     grid-template-columns: minmax(0, 1fr);
   }
 }

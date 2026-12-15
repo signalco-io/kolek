@@ -55,7 +55,7 @@ import {
   SuggestionBadges,
   suggestionLabels,
 } from "./suggestion-badges";
-import { Technology } from "./technology";
+import { Tags, Technology } from "./technology";
 
 export type Actions = {
   rules?: Rule[];
@@ -81,28 +81,6 @@ function Head({ title, children }: { title: string; children?: React.ReactNode }
       <h1>{title}</h1>
       {children}
     </div>
-  );
-}
-function Tags({ tags, max = 3 }: { tags: string[]; max?: number }) {
-  return (
-    <span className="tags">
-      {tags.slice(0, max).map((tag, i) => (
-        <span key={tag + String(i)} title={tag}>
-          <Technology name={tag} />
-          {tag}
-        </span>
-      ))}
-      {max === 3 && tags.length > 2 && (
-        <span className="narrow-total" title={tags.slice(2).join(", ")}>
-          +{tags.length - 2}
-        </span>
-      )}
-      {tags.length > max && (
-        <span className="tag-total" title={tags.slice(max).join(", ")}>
-          +{tags.length - max}
-        </span>
-      )}
-    </span>
   );
 }
 function Memberships({ project }: { project: Project }) {

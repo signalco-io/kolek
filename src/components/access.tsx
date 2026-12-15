@@ -1,19 +1,12 @@
-import {
-  ArrowRight,
-  Fingerprint,
-  GitBranch,
-  KeyRound,
-  Layers3,
-  RefreshCw,
-  Sparkles,
-} from "lucide-react";
+import { ArrowDown, ArrowRight, Fingerprint, KeyRound, RefreshCw } from "lucide-react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
-import { repo } from "../lib/public-site";
 import { type Enrollment, request } from "../lib/session";
 import { hostedOrigin, policies } from "../lib/site";
 import { AgentPrompt } from "./agent-prompt";
 import { Scenery } from "./identity";
+import { LandingExamples } from "./landing-examples";
 import { Route, visit } from "./navigation";
 import { PublicPage } from "./public-page";
 import "./access.css";
@@ -33,18 +26,24 @@ export function Access(props: AccessProps) {
         <div className="landing-intro">
           <h1>Know what runs in every app.</h1>
           <p>
-            Kolek is an open-source software inventory for people and AI agents. Group websites,
-            apps and scripts by project. See which packages they use, where they run and when
-            someone last checked.
+            Kolek is an open-source software inventory for people and AI agents. See which apps use
+            a package, where they run and what changed between repository scans.
           </p>
           <div className="landing-links">
+            <Link
+              prefetch={false}
+              className="button"
+              href="#examples"
+              onNavigate={() => document.getElementById("examples")?.focus({ preventScroll: true })}
+            >
+              Explore examples <ArrowDown aria-hidden="true" />
+            </Link>
             <a href="/developers/#setup">
               Connect an agent <ArrowRight aria-hidden="true" />
             </a>
-            <a href={`${repo}/blob/main/docs/hosting.md`}>Self-host Kolek</a>
           </div>
         </div>
-        <section className="access-panel" aria-label="Workspace access">
+        <section id="access" tabIndex={-1} className="access-panel" aria-label="Workspace access">
           <div className="access-art">
             <Scenery cover="mesa" priority />
           </div>
@@ -52,36 +51,7 @@ export function Access(props: AccessProps) {
             <AccessForm {...props} />
           </Suspense>
         </section>
-        <section className="landing-features" aria-label="Using Kolek">
-          <div>
-            <h2>
-              <GitBranch aria-hidden="true" /> Trace a version
-            </h2>
-            <p>
-              Find every app using a library. Compare the versions requested in package manifests
-              with the versions resolved in lockfiles.
-            </p>
-          </div>
-          <div>
-            <h2>
-              <Layers3 aria-hidden="true" /> Check what changed
-            </h2>
-            <p>
-              Use the Model Context Protocol (MCP) to let an agent compare a repository with its
-              last scan. Save project prompts and <a href="/developers/#skills">agent skills</a> for
-              the next review.
-            </p>
-          </div>
-          <div>
-            <h2>
-              <Sparkles aria-hidden="true" /> Review suggestions
-            </h2>
-            <p>
-              Preview which apps a proposed upgrade affects. Ignore it for one app or ask an agent
-              to record a completed fix and how it was verified.
-            </p>
-          </div>
-        </section>
+        <LandingExamples />
       </main>
     </PublicPage>
   );

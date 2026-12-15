@@ -75,3 +75,20 @@ export const product = {
     "Version-based suggestions",
   ],
 };
+
+export const exampleQuestions = [
+  {
+    question: "Which apps would a React upgrade affect?",
+    answer:
+      "Canopy’s Garden and Orbit’s Dashboard both use React 19.3.1. Check those two apps first.",
+  },
+  {
+    question: "Where are we still using Node.js 24?",
+    answer: "Beacon’s Status page lists Node.js 24.0.0. Canopy’s API already lists 26.0.0.",
+  },
+  {
+    question: "How should we label plants in Canopy?",
+    answer:
+      "The project’s design notes say to show the common name beside each illustration and put the botanical name in the details.",
+  },
+];
