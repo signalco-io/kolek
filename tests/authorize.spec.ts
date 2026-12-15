@@ -78,6 +78,7 @@ test("review permission, deny or approve a local client, exchange the code and r
   await page.goto(url);
   await expect(page.getByText("Orchard", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Allow read and write" })).toBeVisible();
+  await expect(page.getByText(/create or ignore suggestions/)).toBeVisible();
   expect(requests).toEqual(["authorization_session"]);
   await page.getByRole("button", { name: "Deny" }).click();
   await page.waitForURL(`${callback}**`);
@@ -88,6 +89,7 @@ test("review permission, deny or approve a local client, exchange the code and r
   params.set("scope", "read");
   await page.goto(`${origin}/authorize/?${params}`);
   await expect(page.getByText("Orchard", { exact: true })).toBeVisible();
+  await expect(page.getByText(/create or ignore suggestions/)).toHaveCount(0);
   expect(await page.evaluate(() => document.body.scrollWidth <= innerWidth)).toBe(true);
   await page.getByRole("button", { name: "Allow read-only access" }).click();
   await page.waitForURL(`${callback}**`);

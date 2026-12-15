@@ -186,6 +186,7 @@ export const previewOutput = z.strictObject({
 const saved = z.strictObject({ version, updatedAt: timestamp });
 const savedProject = saved.extend({ projectId: id });
 const savedApp = savedProject.extend({ appId: id });
+const savedSuggestion = savedApp.extend({ key: suggestionKey });
 const savedService = savedProject.extend({ serviceId: id });
 const savedEntry = savedProject.extend({ entryId: id });
 export const changeOutputs = {
@@ -202,7 +203,8 @@ export const changeOutputs = {
   set_app_favicon: savedApp,
   create_project: savedProject,
   update_project: savedProject,
-  complete_suggestion: savedApp.extend({ key: suggestionKey }),
+  ignore_suggestion: savedSuggestion,
+  complete_suggestion: savedSuggestion,
   set_project_artwork: savedProject,
   add_app: savedApp,
   update_app: savedApp,

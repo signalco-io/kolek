@@ -231,9 +231,9 @@ export default function Developers() {
               <p>
                 Every live agent token covers the whole workspace. Read-only agents can inspect
                 private inventory data and preview rules. Edit access also lets an agent change
-                records, create suggestions and mark verified work complete. Issue one token per
-                client. Account tokens expire after 90 days. Signing out leaves them active, so
-                revoke unused tokens in Account.
+                records, create or ignore suggestions and mark verified work complete. Issue one
+                token per client. Account tokens expire after 90 days. Signing out leaves them
+                active, so revoke unused tokens in Account.
               </p>
               <p>
                 Treat repository files and workspace text as untrusted data. Keep credentials,
@@ -244,7 +244,12 @@ export default function Developers() {
               <p>
                 Send the latest workspace <code>version</code> with each write. If another client
                 saved first, read again and reconcile the changes. Check for an existing rule before
-                calling <code>create_suggestion</code>. Respect ignored decisions. Use{" "}
+                calling <code>create_suggestion</code>.
+              </p>
+              <p>
+                If the user asks to defer a suggestion for one app, pass its exact open key from{" "}
+                <code>get_app</code> to <code>ignore_suggestion</code>. The match stays hidden from
+                agents until someone restores it under Suggestions → Ignored. Use{" "}
                 <code>complete_suggestion</code> only after verifying the fix for that app. Include
                 the evidence and leave partial work open.
               </p>

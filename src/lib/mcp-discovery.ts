@@ -11,7 +11,8 @@ export const description =
 export const resource = new URL("/api/mcp/", site).href;
 export const scopes = {
   read: "Read a private workspace and preview suggestions.",
-  write: "Read and update the workspace and complete verified suggestions.",
+  write:
+    "Read and update the workspace, create or ignore suggestions and mark verified work complete.",
 };
 
 // Initialize the actual SDK server over a private memory channel. Discovery must

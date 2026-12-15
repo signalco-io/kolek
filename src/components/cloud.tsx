@@ -197,7 +197,7 @@ export function CloudWorkspace({
                           checked={write}
                           onChange={(e) => setWrite(e.target.checked)}
                         />
-                        Allow edits and suggestion completion
+                        Allow edits, including ignoring or completing suggestions
                       </label>
                       <button
                         className="button"
