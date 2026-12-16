@@ -109,9 +109,10 @@ export default function Brand() {
           Use a landscape to distinguish each collection at a glance. Its color and scene stay
           independent of project health. Cards use smaller previews of the full landscapes available
           here. A reviewed app screenshot and favicon can replace the landscape and emblem. Stack
-          labels use local monochrome{" "}
-          <a href="https://github.com/simple-icons/simple-icons">Simple Icons</a> alongside the
-          technology name.
+          and service labels use local monochrome icons from{" "}
+          <a href="https://github.com/simple-icons/simple-icons">Simple Icons</a> when available.
+          Use a <a href="https://lucide.dev/">Lucide</a> symbol for the service’s function or
+          category when there’s no matching logo. Always show the name alongside the icon.
         </p>
         <div className="prints">
           {covers.map((id) => (

@@ -38,6 +38,19 @@ test.beforeEach(async ({ page }, info) => {
   }
   if (info.title.startsWith("repository evidence") || info.title.startsWith("project search"))
     exampleScan(data.projects[0]);
+  if (info.title.startsWith("service icons")) {
+    const project = data.projects[0];
+    exampleScan(project);
+    const [service] = project.services ?? [];
+    project.services = [
+      ["Anthropic", "AI"],
+      ["Google Play Console", "Distribution"],
+      ["Azure Key Vault", "Configuration"],
+      ["Microsoft Azure Database for PostgreSQL", "Database"],
+      ["Field Mail", "Email"],
+      ["Field Tools", "Custom"],
+    ].map(([name, category], index) => ({ ...service, id: `service-${index}`, name, category }));
+  }
   if (info.title.startsWith("grouped services")) {
     const [canopy, mesa, beacon] = data.projects;
     exampleScan(canopy);
@@ -534,6 +547,24 @@ test("grouped technology and suggestion views keep decisions per app", async ({ 
   await button(page, "Close dialog").click();
   await expect(group).toHaveCount(0);
 });
+test("service icons prefer logos and product symbols before category and generic icons", async ({
+  page,
+}) => {
+  await page.goto("/?section=Services");
+  const icon = (name: string) =>
+    page.locator(".service summary").filter({ hasText: name }).locator(".tech-icon");
+  await expect(icon("Anthropic")).toHaveAttribute("data-stack", "anthropic");
+  await expect(icon("Google Play Console")).toHaveAttribute("data-stack", "googleplay");
+  await expect(icon("Azure Key Vault")).toHaveClass(/lucide-key-round/);
+  await expect(icon("Azure Database for PostgreSQL")).toHaveAttribute("data-stack", "postgresql");
+  await expect(icon("Field Mail")).toHaveClass(/lucide-mail/);
+  await expect(icon("Field Tools")).toHaveClass(/lucide-boxes/);
+  await expect(page.locator('.service summary .tech-icon[aria-hidden="true"]')).toHaveCount(6);
+  await page.goto("/?project=forest");
+  await expect(icon("Google Play Console")).toBeVisible();
+  await expect(icon("Field Mail")).toHaveClass(/lucide-mail/);
+});
+
 test("grouped services filter and edit individual project records", async ({ page }) => {
   await page.goto("/?section=Services");
   const search = page.getByLabel("Search services");

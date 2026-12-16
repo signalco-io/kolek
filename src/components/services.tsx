@@ -88,7 +88,7 @@ export function Services({
             return (
               <details className="service" key={key}>
                 <summary>
-                  <Technology name={s.name} />
+                  <Technology name={s.name} categories={categories} />
                   <span className="grow">
                     <strong>{s.name}</strong>
                     <small>
