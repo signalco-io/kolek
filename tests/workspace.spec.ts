@@ -38,6 +38,24 @@ test.beforeEach(async ({ page }, info) => {
   }
   if (info.title.startsWith("repository evidence") || info.title.startsWith("project search"))
     exampleScan(data.projects[0]);
+  if (info.title.startsWith("grouped services")) {
+    const [canopy, mesa, beacon] = data.projects;
+    exampleScan(canopy);
+    const maps = {
+      name: "field maps",
+      category: "Location",
+      purpose: "Find a studio.",
+      access: "Ask the studio manager.",
+      source: "studio/map.ts",
+      updatedAt: mesa.updatedAt,
+      appIds: [],
+    };
+    mesa.services = [{ ...maps, id: "studio-map" }];
+    beacon.services = [
+      { ...maps, id: "status-map", name: "Field Maps", appIds: beacon.apps.map((a) => a.id) },
+      { ...maps, id: "status-mail", name: "Field Mail", category: "Email" },
+    ];
+  }
   let version = 1;
   await page.context().route("**/api/cloud/", async (route) => {
     const cmd = route.request().postDataJSON();
@@ -516,6 +534,37 @@ test("grouped technology and suggestion views keep decisions per app", async ({ 
   await button(page, "Close dialog").click();
   await expect(group).toHaveCount(0);
 });
+test("grouped services filter and edit individual project records", async ({ page }) => {
+  await page.goto("/?section=Services");
+  const search = page.getByLabel("Search services");
+  const summary = page.locator(".service summary");
+  await expect(summary.locator("strong")).toHaveText(["Field Mail", "Field Maps"]);
+  await expect(page.locator(".heading")).toContainText("2 of 2");
+  const maps = page.locator(".service").filter({ hasText: "Field Maps" });
+  await expect(maps.locator("summary")).toContainText("3 projects · Location · Maps");
+  await expect(maps.locator("summary")).toContainText("4 apps");
+  await maps.locator("summary").press("Enter");
+  await expect(maps.getByRole("link", { name: "Garden" })).toBeVisible();
+  const studio = maps.locator(".service-body").filter({ hasText: "Mesa" });
+  await expect(studio).toContainText("Location · Project-wide");
+  await button(page, "Edit service for Mesa").click();
+  await page.getByLabel("Purpose").fill("Locate a meeting room.");
+  await button(page, "Save changes").click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.reload();
+  await search.fill("field maps");
+  await expect(page.locator(".heading")).toContainText("1 of 2");
+  await summary.click();
+  await expect(studio).toContainText("Locate a meeting room.");
+  await expect(maps.getByText("Find a studio.")).toHaveCount(1);
+  await search.fill("Garden");
+  await expect(summary).toContainText("Canopy · Maps");
+  await expect(summary).toContainText("1 app");
+  await expect(maps.locator(".service-body")).toHaveCount(1);
+  await search.fill("no such service");
+  await expect(page.getByText("No matching services.")).toBeVisible();
+});
+
 test("repository evidence, package usage and a service survive app edits and navigation", async ({
   page,
 }) => {
