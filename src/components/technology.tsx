@@ -1,31 +1,44 @@
-import { Boxes, Cloud, Database } from "lucide-react";
 import {
   siAisdk,
   siAndroid,
   siAndroidauto,
+  siAnthropic,
+  siAppstore,
   siArgo,
   siAstro,
+  siAuth0,
   siAxios,
+  siBuffer,
   siBun,
   siCapacitor,
+  siChromewebstore,
+  siClerk,
   siClickhouse,
   siCloudflare,
   siComposer,
+  siDependabot,
   siDocker,
   siDotnet,
   siDrizzle,
+  siElasticsearch,
   siElectron,
   siElectronbuilder,
   siEsbuild,
   siExpo,
   siFastapi,
+  siFigma,
   siFirebase,
   siGithub,
   siGithubactions,
+  siGithubpages,
+  siGmail,
   siGo,
+  siGooglecalendar,
   siGooglecloud,
+  siGooglegemini,
   siGooglemaps,
   siGoogleplay,
+  siGooglesearchconsole,
   siGradle,
   siGrafana,
   siGraphql,
@@ -36,10 +49,15 @@ import {
   siKotlin,
   siKubernetes,
   siLaravel,
+  siLetsencrypt,
+  siLinear,
   siLucide,
+  siMailchimp,
   siMdx,
+  siMeta,
   siModelcontextprotocol,
   siMongodb,
+  siMozilla,
   siMui,
   siMysql,
   siNeon,
@@ -48,6 +66,7 @@ import {
   siNextra,
   siNginx,
   siNodedotjs,
+  siNotion,
   siNpm,
   siNuget,
   siNuxt,
@@ -65,8 +84,11 @@ import {
   siPython,
   siReact,
   siReactquery,
+  siReddit,
   siRedis,
+  siRenovate,
   siRust,
+  siSap,
   siSass,
   siSharp,
   siSimpleicons,
@@ -82,6 +104,7 @@ import {
   siTanstack,
   siTerraform,
   siThreedotjs,
+  siTiktok,
   siTurborepo,
   siTypescript,
   siUpstash,
@@ -94,13 +117,40 @@ import {
   siWebpack,
   siWoocommerce,
   siWordpress,
+  siX,
   siYarn,
   siZod,
 } from "simple-icons";
+import { serviceSymbol } from "./service-symbols";
 
 const normalize = (label: string) => label.toLowerCase().replace(/[^a-z0-9]/g, "");
 const icons = new Map(
   [
+    siAnthropic,
+    siAppstore,
+    siAuth0,
+    siBuffer,
+    siChromewebstore,
+    siClerk,
+    siDependabot,
+    siElasticsearch,
+    siFigma,
+    siGithubpages,
+    siGmail,
+    siGooglecalendar,
+    siGooglegemini,
+    siGooglesearchconsole,
+    siLetsencrypt,
+    siLinear,
+    siMailchimp,
+    siMeta,
+    siMozilla,
+    siNotion,
+    siReddit,
+    siRenovate,
+    siSap,
+    siTiktok,
+    siX,
     siArgo,
     siAxios,
     siCapacitor,
@@ -200,6 +250,25 @@ const icons = new Map(
   ].map((icon) => [normalize(icon.title), icon]),
 );
 for (const [alias, icon] of Object.entries({
+  androiddeveloperconsole: siGoogleplay,
+  appstoreconnect: siAppstore,
+  azuredatabaseformysql: siMysql,
+  azuredatabaseforpostgresql: siPostgresql,
+  azuremanagedgrafana: siGrafana,
+  azuremanagedredis: siRedis,
+  githubcontainerregistry: siGithub,
+  googlecloudspeechtotext: siGooglecloud,
+  googlecloudvision: siGooglecloud,
+  googlemapsplatform: siGooglemaps,
+  googleplayconsole: siGoogleplay,
+  metafordevelopers: siMeta,
+  mozillaaddons: siMozilla,
+  opentelemetrycollector: siOpentelemetry,
+  sapemarsys: siSap,
+  vercelaigateway: siVercel,
+  vercelbotid: siVercel,
+  vercelsandbox: siVercel,
+  vercelwebanalytics: siVercel,
   argocd: siArgo,
   azurekubernetesservice: siKubernetes,
   aks: siKubernetes,
@@ -245,15 +314,12 @@ for (const [alias, icon] of Object.entries({
   dotnet: siDotnet,
 }))
   icons.set(alias, icon);
-export function Technology({ name }: { name: string }) {
-  const key = normalize(name.replace(/(.+)@[^@]+$/, "$1"));
+
+export function Technology({ name, categories = [] }: { name: string; categories?: string[] }) {
+  const key = normalize(name.replace(/(.+)@[^@]+$/, "$1")).replace(/^microsoftazure/, "azure");
   const icon = icons.get(key);
   if (!icon) {
-    const Fallback = key.includes("cosmosdb")
-      ? Database
-      : key.startsWith("azure") || key.startsWith("microsoftazure") || key.startsWith("aws")
-        ? Cloud
-        : Boxes;
+    const Fallback = serviceSymbol(key, categories.map(normalize));
     return <Fallback className="tech-icon" aria-hidden="true" />;
   }
   return (
