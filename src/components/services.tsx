@@ -19,27 +19,28 @@ export function Services({
   appId?: string;
 }) {
   const [query, filter] = useState("");
-  const items = projects
-    .flatMap((p) => (p.services ?? []).map((service) => ({ p, service })))
-    .filter(
-      ({ p, service: s }) =>
-        (!appId || s.appIds.includes(appId)) &&
-        [
-          p.name,
-          s.name,
-          s.purpose,
-          s.category,
-          s.source,
-          s.access,
-          ...p.apps.filter((a) => s.appIds.includes(a.id)).map((a) => a.name),
-        ]
-          .join(" ")
-          .toLowerCase()
-          .includes(query.trim().toLowerCase()),
-    )
-    .sort(
-      (a, b) => a.service.name.localeCompare(b.service.name) || a.p.name.localeCompare(b.p.name),
-    );
+  const term = query.trim().toLowerCase();
+  const entries = projects.flatMap((p) =>
+    (p.services ?? [])
+      .filter((s) => !appId || s.appIds.includes(appId))
+      .map((s) => ({ p, s, apps: p.apps.filter((a) => s.appIds.includes(a.id)) })),
+  );
+  const groups = Map.groupBy(entries, ({ s }) => (detail ? s.id : s.name.toLowerCase()));
+  const items = Array.from(groups, ([key, group]) => ({
+    key,
+    uses: group
+      .filter(
+        ({ p, s, apps }) =>
+          !term ||
+          [p.name, s.name, s.purpose, s.category, s.source, s.access, ...apps.map((a) => a.name)]
+            .join(" ")
+            .toLowerCase()
+            .includes(term),
+      )
+      .sort((a, b) => a.p.name.localeCompare(b.p.name)),
+  }))
+    .filter(({ uses }) => uses.length)
+    .sort((a, b) => a.uses[0].s.name.localeCompare(b.uses[0].s.name));
   if (appId && !items.length) return null;
   return (
     <>
@@ -62,7 +63,7 @@ export function Services({
           <div className="heading spread">
             <h1>Services</h1>
             <small>
-              {items.length} of {projects.reduce((n, p) => n + (p.services?.length ?? 0), 0)}
+              {items.length} of {groups.size}
             </small>
           </div>
           <label className="search-field">
@@ -78,67 +79,79 @@ export function Services({
       )}
       {items.length ? (
         <div className="rows service-list">
-          {items.map(({ p, service: s }) => (
-            <details className="service" key={s.id}>
-              <summary>
-                <Technology name={s.name} />
-                <span className="grow">
-                  <strong>{s.name}</strong>
+          {items.map(({ key, uses }) => {
+            const { p, s } = uses[0];
+            const projectCount = new Set(uses.map(({ p }) => p.id)).size;
+            const projectLabel = projectCount === 1 ? p.name : `${projectCount} projects`;
+            const categories = [...new Set(uses.map(({ s }) => s.category))];
+            const count = new Set(uses.flatMap(({ s }) => s.appIds)).size;
+            return (
+              <details className="service" key={key}>
+                <summary>
+                  <Technology name={s.name} />
+                  <span className="grow">
+                    <strong>{s.name}</strong>
+                    <small>
+                      {!detail && `${projectLabel} · `}
+                      {categories.join(" · ")}
+                    </small>
+                  </span>
                   <small>
-                    {detail ? "" : `${p.name} · `}
-                    {s.category}
+                    {count ? `${count} ${count === 1 ? "app" : "apps"}` : "Project-wide"}
                   </small>
-                </span>
-                <small>
-                  {s.appIds.length
-                    ? `${s.appIds.length} ${s.appIds.length === 1 ? "app" : "apps"}`
-                    : "Project"}
-                </small>
-                <ChevronDown />
-              </summary>
-              <div className="service-body">
-                <p>{s.purpose}</p>
-                <div className="targets">
-                  {!detail && (
-                    <Route href={projectUrl(p)}>
-                      <Blocks />
-                      {p.name}
-                    </Route>
-                  )}
-                  {p.apps
-                    .filter((a) => s.appIds.includes(a.id))
-                    .map((a) => (
-                      <Route href={appUrl(p, a.id)} key={a.id}>
-                        {a.name}
-                        <ArrowUpRight />
-                      </Route>
-                    ))}
-                </div>
-                <div>
-                  <strong>Access</strong>
-                  <p>{s.access}</p>
-                </div>
-                <small>
-                  {s.source} · {stamp(s.updatedAt)}
-                </small>
-                <div className="spread">
-                  {s.url && (
-                    <a href={s.url} target="_blank" rel="noopener noreferrer" title={s.url}>
-                      Open {s.name} <ArrowUpRight />
-                    </a>
-                  )}
-                  <button
-                    type="button"
-                    className="button edit-data"
-                    onClick={() => actions.edit({ kind: "service", project: p, item: s })}
-                  >
-                    <Pencil />
-                    Edit service
-                  </button>
-                </div>
-              </div>
-            </details>
-          ))}
+                  <ChevronDown />
+                </summary>
+                {uses.map(({ p, s, apps }) => (
+                  <div className="service-body" key={s.id}>
+                    <div className="targets">
+                      {!detail && (
+                        <Route href={projectUrl(p)}>
+                          <Blocks />
+                          {p.name}
+                        </Route>
+                      )}
+                      {apps.map((a) => (
+                        <Route href={appUrl(p, a.id)} key={a.id}>
+                          {a.name}
+                          <ArrowUpRight />
+                        </Route>
+                      ))}
+                      {uses.length > 1 && (
+                        <small>
+                          {s.category}
+                          {!apps.length && " · Project-wide"}
+                        </small>
+                      )}
+                    </div>
+                    <p>{s.purpose}</p>
+                    <div>
+                      <strong>Access</strong>
+                      <p>{s.access}</p>
+                    </div>
+                    <small>
+                      {s.source} · {stamp(s.updatedAt)}
+                    </small>
+                    <div className="spread">
+                      {s.url && (
+                        <a href={s.url} target="_blank" rel="noopener noreferrer" title={s.url}>
+                          Open {s.name} <ArrowUpRight />
+                        </a>
+                      )}
+                      <button
+                        type="button"
+                        className="button edit-data"
+                        aria-label={uses.length > 1 ? `Edit service for ${p.name}` : undefined}
+                        onClick={() => actions.edit({ kind: "service", project: p, item: s })}
+                      >
+                        <Pencil />
+                        Edit service
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </details>
+            );
+          })}
         </div>
       ) : (
         <p className="empty">

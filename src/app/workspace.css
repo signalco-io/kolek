@@ -1566,7 +1566,8 @@ button:disabled {
     padding-inline: 3px;
   }
 }
-.service-list .service + .service {
+.service-list .service + .service,
+.service-body + .service-body {
   border-top: 1px solid var(--line);
 }
 .service summary {
@@ -1597,6 +1598,12 @@ button:disabled {
   padding: 16px 20px;
   overflow-wrap: anywhere;
   grid-template-columns: minmax(0, 1fr);
+}
+.service-body .targets {
+  align-items: center;
+}
+.service-body .targets:empty {
+  display: none;
 }
 .service-body .spread {
   flex-wrap: wrap;
