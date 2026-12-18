@@ -25,6 +25,7 @@ import {
   context,
   formatTool,
   inGroup,
+  isAdvisory,
   isOpen,
   observations,
   type Project,
@@ -32,6 +33,7 @@ import {
   projectMatches,
   type Rule,
   ruleVersionMatch,
+  type SecurityReport,
   suggestionCategory,
   suggestionCounts,
   suggestions,
@@ -59,6 +61,7 @@ import { Tags, Technology } from "./technology";
 
 export type Actions = {
   rules?: Rule[];
+  security?: SecurityReport;
   saveRules: (rules: Rule[]) => Promise<void>;
   edit: (editor: EditorState) => void;
   update: (project: Project) => void;
@@ -477,6 +480,20 @@ export function Suggestions({
           <Rules projects={projects} actions={actions} />
         </Head>
       )}
+      {actions.security && (
+        <small role="status" className="security-status">
+          {actions.security.pending
+            ? "Checking package advisories…"
+            : actions.security.failed
+              ? "OSV could not finish the check. Package findings may be incomplete."
+              : actions.security.kevFailed
+                ? "CISA KEV could not refresh. Exploitation flags may be out of date."
+                : actions.security.checkedAt && (
+                    <>Package advisories checked {stamp(actions.security.checkedAt)}.</>
+                  )}{" "}
+          <Route href="/?section=Settings#security-sources">Security sources</Route>
+        </small>
+      )}
       <div className="spread suggestion-filters">
         <div className="tabs">
           {tabs.map((tab) => (
@@ -539,7 +556,18 @@ export function Suggestions({
                       {!appId && possible > 0 && ` · ${possible} may need an update`}
                     </small>
                     <p>{rule.body}</p>
-                    {rule.source && <small>{rule.source}</small>}
+                    {rule.source && (
+                      <small>
+                        {isAdvisory(rule) ? (
+                          <a href={rule.source} rel="noreferrer" target="_blank">
+                            OSV · {rule.source.split("/").at(-1)}{" "}
+                            <ArrowUpRight aria-hidden="true" size={14} />
+                          </a>
+                        ) : (
+                          rule.source
+                        )}
+                      </small>
+                    )}
                   </div>
                 </div>
                 {group.map(({ p, s }) => {

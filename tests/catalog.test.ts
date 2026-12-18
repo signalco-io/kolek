@@ -45,6 +45,15 @@ test("security ranges warn on partial overlaps while retaining definite and disj
     assert.equal(ruleVersionMatch({ category, range }, "8.x"), undefined);
 });
 
+test("OSV evidence matches only the exact registry version, even for partial-looking labels", () => {
+  const rule = { id: `osv-${"a".repeat(32)}`, category: "security-high" as const, range: "2.1" };
+  assert.equal(ruleVersionMatch(rule, "2.1"), "match");
+  assert.equal(ruleVersionMatch(rule, "2.1.0"), undefined);
+  assert.equal(ruleVersionMatch(rule, "2.x"), undefined);
+  assert.equal(ruleVersionMatch({ ...rule, range: "2.1.0" }, "2.1"), undefined);
+  assert.equal(ruleVersionMatch({ ...rule, range: "1.2.3.4" }, "1.2.3.4"), "match");
+});
+
 test("security warnings follow app and package evidence without changing stored decisions", () => {
   const data = structuredClone(sample);
   const p = data.projects[0];

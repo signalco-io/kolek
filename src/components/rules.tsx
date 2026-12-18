@@ -2,6 +2,7 @@ import { Plus } from "lucide-react";
 import { useState } from "react";
 import {
   duplicateRule,
+  isAdvisory,
   type Project,
   type Rule,
   ruleInput,
@@ -13,7 +14,7 @@ import { Dialog } from "./dialog";
 import { CategoryOptions } from "./suggestion-badges";
 import type { Actions } from "./views";
 export function Rules({ projects, actions }: { projects: Project[]; actions: Actions }) {
-  const rules = actions.rules ?? [];
+  const rules = actions.rules?.filter((rule) => !isAdvisory(rule)) ?? [];
   const [panel, setPanel] = useState<"create" | "manage" | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");

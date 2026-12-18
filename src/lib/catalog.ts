@@ -344,6 +344,88 @@ const customRule = ruleInput.safeExtend({
 });
 export type Rule = z.infer<typeof customRule>;
 export type Proposal = z.infer<typeof ruleInput>;
+
+// Package identifiers can be private even for versioned registry dependencies.
+export const securitySources = z.strictObject({
+  osv: z.boolean(),
+  kev: z.boolean(),
+  exclude: z
+    .array(
+      safe(182).refine(
+        (value) => packageName.safeParse(value.endsWith("/*") ? value.slice(0, -2) : value).success,
+        "Enter a package name or a prefix ending in /*.",
+      ),
+    )
+    .max(100)
+    .optional(),
+});
+export const defaultSecuritySources: z.infer<typeof securitySources> = { osv: false, kev: true };
+
+// Findings come only from the server. They never enter editable rules or backups.
+const advisoryId = /^osv-[a-f0-9]{32}$/;
+const finding = z.object({
+  id: z.string().regex(advisoryId),
+  ecosystem: name,
+  name: packageName,
+  version: safe(72).min(1),
+  advisory: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9:_.-]{0,79}$/),
+  cves: z.array(z.string().regex(/^CVE-\d{4}-\d{4,19}$/)),
+  severity: z.enum(["high", "medium", "low", "unknown"]),
+  summary: safe(240),
+  fixed: safe(72).optional(),
+  exploited: z.boolean(),
+});
+export type Finding = z.infer<typeof finding>;
+export const securityReport = z.object({
+  checkedAt: z.iso.datetime().optional(),
+  attemptedAt: z.iso.datetime().optional(),
+  pending: z.boolean().optional(),
+  checked: z.int().nonnegative(),
+  skipped: z.int().nonnegative(),
+  failed: z.boolean().optional(),
+  kevFailed: z.boolean().optional(),
+  findings: z.array(finding),
+});
+export type SecurityReport = z.infer<typeof securityReport>;
+
+export function isAdvisory(rule: { id: string }) {
+  return advisoryId.test(rule.id);
+}
+
+export function evaluationRules(data: Catalog, report?: SecurityReport): Rule[] {
+  const rules = data.rules ?? [];
+  const sources = data.securitySources;
+  if (!sources?.osv || !report?.checkedAt) return rules;
+  const updatedAt = report.checkedAt;
+  const automatic = report.findings.map((item): Rule => {
+    const exploited = sources.kev && item.exploited;
+    const severity = exploited ? "high" : item.severity === "unknown" ? "medium" : item.severity;
+    const label = item.cves[0] ?? item.advisory;
+    return {
+      id: item.id,
+      category: `security-${severity}`,
+      title: `${label} · ${item.name}`.slice(0, 72).trim(),
+      technology: item.name,
+      ecosystem: item.ecosystem,
+      range: item.version,
+      body: [
+        exploited && "CISA KEV lists this vulnerability as exploited in the wild.",
+        item.summary && (/[.!?]$/.test(item.summary) ? item.summary : `${item.summary}.`),
+        item.cves.length > 1 && item.cves.slice(1).join(", "),
+        item.severity === "unknown" && "OSV severity is unavailable.",
+        item.fixed
+          ? `This advisory lists a fix in ${item.fixed}.`
+          : "Review the advisory for mitigation steps.",
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .slice(0, 1200),
+      source: `https://osv.dev/vulnerability/${item.advisory}`,
+      updatedAt,
+    };
+  });
+  return [...rules, ...automatic];
+}
 export const lifecycle = z.enum(["active", "maintenance", "experimental", "archived", "retired"]);
 const app = z.object({
   lifecycle: lifecycle.optional(),
@@ -430,17 +512,19 @@ const project = z
     "Unknown app",
   );
 // Bump when an older browser would strip new fields on a whole-catalog write.
-export const inventoryVersion = 6;
+export const inventoryVersion = 7;
 export const catalog = z
   .object({
     version: z.literal(1),
     sample: z.boolean(),
     workspaceName: name.optional(),
+    securitySources: securitySources.optional(),
     projects: z.array(project),
     rules: z.array(customRule).max(200).optional(),
   })
   .refine(
     ({ rules = [] }) =>
+      !rules.some(isAdvisory) &&
       new Set([...builtIns, ...rules].map((r) => r.id)).size === builtIns.length + rules.length,
     "Duplicate suggestion IDs",
   )
@@ -602,7 +686,13 @@ export function versionMatches(label: string, range: string) {
   if (satisfies(label, range)) return true;
   return partialVersion(label) && !!validRange(range) && subset(label, range);
 }
-export function ruleVersionMatch(rule: Pick<Proposal, "category" | "range">, label: string) {
+export function ruleVersionMatch(
+  rule: Pick<Proposal, "category" | "range"> & { id?: string },
+  label: string,
+) {
+  // OSV matched an exact registry version. Maven 2.1 and NuGet 1.2.3.4
+  // must never be treated as semver ranges or partial evidence.
+  if (rule.id && advisoryId.test(rule.id)) return label === rule.range ? "match" : undefined;
   if (versionMatches(label, rule.range)) return "match";
   if (!rule.category.startsWith("security-") || !partialVersion(label)) return;
   // Intersect each alternative separately. Wildcards describe stable releases,
@@ -621,11 +711,12 @@ export function ruleMatch(
   rule: Proposal,
   app: Pick<App, "stack" | "lifecycle"> & { id?: string },
   project?: Pick<Project, "repositories">,
+  lookupVersions = packageVersions,
 ) {
   if (app.lifecycle === "retired" || app.lifecycle === "archived") return;
   if (rule.requires && !app.stack.some((t) => sameTech(t.name, rule.requires ?? ""))) return;
   const versions = rule.ecosystem
-    ? app.id && project && packageVersions(project, app.id, rule.ecosystem, rule.technology)
+    ? app.id && project && lookupVersions(project, app.id, rule.ecosystem, rule.technology)
     : app.stack.filter((t) => sameTech(t.name, rule.technology)).map((t) => t.version);
   if (!versions) return;
   // One affected version takes precedence over partial evidence in another manifest.
@@ -650,12 +741,29 @@ export function duplicateRule(rules: Rule[] | undefined, input: Proposal) {
   );
 }
 export function appSuggestions(p: Project, a: App, rules: Rule[] = []) {
+  // A workspace can have hundreds of advisory rules. Index linked evidence once
+  // for this app instead of walking every manifest for every advisory.
+  let packages: Map<string, string[]> | undefined;
+  const versions: typeof packageVersions = (project, appId, ecosystem, name) => {
+    if (!packages) {
+      packages = new Map();
+      for (const { manifest } of manifestsFor(project, appId)) {
+        for (const d of manifest.dependencies) {
+          const key = `${manifest.ecosystem.toLowerCase()}\n${d.name}`;
+          const values = packages.get(key) ?? [];
+          values.push(d.version);
+          packages.set(key, values);
+        }
+      }
+    }
+    return packages.get(`${ecosystem.toLowerCase()}\n${name}`) ?? [];
+  };
   return [...builtIns, ...rules].flatMap((rule) => {
     const key = `${a.id}/${rule.id}`;
     const completed = p.completed?.find((c) => c.key === key);
     const ignored = p.ignored.includes(key);
     if (!completed && "archived" in rule && rule.archived) return [];
-    const match = !completed && ruleMatch(rule, a, p);
+    const match = !completed && ruleMatch(rule, a, p, versions);
     if (!completed && !match) return [];
     return [
       {
@@ -740,11 +848,12 @@ export function context(p: Project, rules?: Rule[]) {
     suggestions: suggestions(p, rules).filter(isOpen).map(agentMatch),
   };
 }
-export function agentSnapshot(data: Catalog) {
+export function agentSnapshot(data: Catalog, security?: SecurityReport) {
+  const rules = evaluationRules(data, security);
   return {
     version: 1 as const,
     sample: data.sample,
-    projects: data.projects.map((p) => context(p, data.rules)),
+    projects: data.projects.map((p) => context(p, rules)),
   };
 }
 
@@ -754,7 +863,7 @@ const exportedSuggestion = z.object({
   category: ruleInput.shape.category,
   technology: safe(180),
   ecosystem: name.optional(),
-  range: safe(64),
+  range: safe(72),
   title: name,
   body: safe(4000),
   key: safe(250),

@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { cloud } from "../server/cloud.ts";
 import { digest, random } from "../server/store.ts";
 import { inventoryVersion } from "../src/lib/catalog.ts";
+import { exampleScan } from "../src/lib/example-scan.ts";
 import { sample } from "../src/lib/sample.ts";
 import { memory } from "./memory.ts";
 
@@ -122,6 +123,40 @@ test("cloud copies and Blob backups use the signed-in owner, with conditional wr
   await request({ op: "logout" }, first);
   assert.equal((await request({ op: "read" }, first)).status, 401);
 });
+test("only an opted-in owner's successful cloud save schedules a check and reports stay out of backups", async (t) => {
+  const { request, store, session, blobs } = fixture();
+  const token = await session("first");
+  const other = await session("second");
+  const data = structuredClone(sample);
+  exampleScan(data.projects[0]);
+  data.securitySources = { osv: true, kev: false };
+  const tasks: Promise<unknown>[] = [];
+  store.defer = (task) => tasks.push(task);
+  const ref = { id: "OSV-EXAMPLE-001", modified: "2026-03-01T00:00:00Z" };
+  const send = t.mock.method(globalThis, "fetch", async (url: string) =>
+    Response.json(url.endsWith("/querybatch") ? { results: [{ vulns: [ref] }] } : ref),
+  );
+  const write = { op: "write", version: null, inventory: inventoryVersion, data };
+  assert.equal((await request({ ...write, inventory: 6 }, token)).status, 409);
+  assert.equal(tasks.length, 0);
+  const saved = await (await request(write, token)).json();
+  assert(saved.security.pending);
+  assert.equal(await tasks[0], "checked");
+  assert.equal((await request(write, token)).status, 409);
+  const latest = await (await request({ op: "read" }, token)).json();
+  assert.equal(latest.version, saved.version);
+  assert.equal(latest.security.findings[0].advisory, ref.id);
+  assert.deepEqual(latest.data, data);
+  assert.equal(
+    (await (await request({ op: "read", ownerId: "first" }, other)).json()).security,
+    undefined,
+  );
+  assert.equal((await request({ op: "backup", version: latest.version }, token)).status, 200);
+  assert.deepEqual(blobs.get("first"), data);
+  assert.equal(send.mock.callCount(), 2);
+  assert.equal(tasks.length, 1);
+});
+
 test("a failed assertion consumes its challenge", async () => {
   const { request, docs } = fixture();
   const result = await request({ op: "begin", mode: "login" });

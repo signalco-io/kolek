@@ -6,7 +6,7 @@ Run Node.js 26 with pnpm 11.29.0, install the locked dependencies and run `pnpm 
 
 Link previews use the public Kolek mark at `https://kolek-seven.vercel.app/brand/mark.png` by default. To serve the preview from your own host, set `KOLEK_SITE_ORIGIN` to its HTTPS origin before building.
 
-The Signalco Vercel project uses the repository root, the Other preset and [vercel.json](../vercel.json). Git integration builds main for production. The static export and [Vercel Node functions](https://vercel.com/docs/functions/runtimes/node-js) in `api/cloud.ts`, `api/mcp.ts` and `api/token.ts` deploy together. They run in Dublin only on requests. GitHub Actions runs tests independently. Builds and traffic can incur charges.
+The Signalco Vercel project uses the repository root, the Other preset and [vercel.json](../vercel.json). Git integration builds main for production. The static export and [Vercel Node functions](https://vercel.com/docs/functions/runtimes/node-js) in `api/cloud.ts`, `api/mcp.ts`, `api/token.ts` and the private scheduled `api/advisories.ts` deploy together. They run in Dublin. GitHub Actions runs tests independently. Builds and traffic can incur charges.
 
 ### Public discovery
 
@@ -48,7 +48,20 @@ Build with `NEXT_PUBLIC_KOLEK_CLOUD=enabled` to remove the standalone read-only 
 
 The server uses [Vercel OIDC](https://vercel.com/docs/oidc/azure) and a production-only Azure managed identity. Data access is scoped to the workspace and backup containers. Cosmos account keys, Blob shared keys and public Blob reads are disabled. The browser never receives an Azure token or signed Blob link.
 
-[Serverless Cosmos](https://learn.microsoft.com/en-us/azure/cosmos-db/serverless) has no provisioned throughput. Reads use the partition key and ID. [Consistent indexing with all user paths excluded](https://learn.microsoft.com/en-us/azure/documentdb/documentdb-indexing-policies) allows expired authentication records to be cleaned up. Storage, requests, retention and network transfer can still cost money. There are no scheduled syncs or standing workers.
+[Serverless Cosmos](https://learn.microsoft.com/en-us/azure/cosmos-db/serverless) has no provisioned throughput. Interactive reads use the partition key and ID. [Consistent indexing with all user paths excluded](https://learn.microsoft.com/en-us/azure/documentdb/documentdb-indexing-policies) allows expired authentication records to be cleaned up. One daily query scans the container for enabled workspace IDs. Its request-unit cost grows with container size. Function duration, storage, requests, retention and network transfer can incur charges.
+
+## Package advisories
+
+OSV is off by default, including for existing workspaces. In **Workspace settings → Security sources**, enter private registry names or prefixes ending in `/*` (up to 100, case-insensitive), choose the sources and save. Restoring a backup keeps the destination workspace’s current choices.
+
+- Kolek batches distinct registry names, ecosystems and exact locked or declared versions for [OSV](https://google.github.io/osv.dev/post-v1-querybatch/). This includes dependencies in private repositories. A private registry package can look like a public one. Exclude its registry name, even if installed under an alias. OSV receives no repository paths, app names, workspace IDs, credentials or notes.
+- Checks cover app-linked direct dependencies in npm, NuGet, Maven, Composer/Packagist, PyPI, Go, crates.io, RubyGems and Pub. Maven inventory uses `group/artifact` and OSV uses `group:artifact`. Kolek skips unresolved ranges, workspace references, unsupported ecosystems, unlinked manifests and manifests linked only to archived or retired apps. Transitive packages need separate evidence. A match concerns recorded versions and cannot establish production exposure.
+- CISA KEV is selected by default and requires OSV matches. The server downloads the [public catalog](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) and compares CVE aliases locally. It caches the catalog for up to an hour and reuses public OSV details by modification timestamp. High, critical and known exploited matches have high priority. Unknown severity is marked in the description and placed at medium priority for review.
+- The signed-in browser or an MCP inventory write starts a background check when source settings, package inputs or scan timestamps change. The server stores the report separately in the workspace partition. Generated rules stay out of the catalog and backups. A failed refresh retains still-applicable findings and shows a warning. A successful check replaces the report. Disabling OSV hides findings immediately and removes the report. Ignored and completed keys stay with the app.
+
+The private [Vercel Schedule](https://vercel.com/docs/schedules/quickstart) `daily-advisories` targets `api/advisories` at 03:00 UTC. Use a team with Schedules enabled. The function accepts only the expected static schedule in production with `KOLEK_ORIGIN` set. It needs no public URL, shared secret or source API key. The standalone static export runs no checks.
+
+After deployment, verify the schedule and its execution history under **Schedules**. A conditional lease prevents concurrent runs. Four workers check eligible workspaces. They stop taking new work as the deadline approaches. Failures or unfinished work surface as a failed run. Use **Run Schedule** to retry. Completed daily checks for unchanged inputs are skipped that UTC day and deferred work gets priority. Each workspace check is bounded to 10,000 package queries, 500 distinct advisory IDs, 20,000 matches and a 640 KiB report budget. A timeout or limit leaves an incomplete check visible in settings.
 
 ## Access and limits
 

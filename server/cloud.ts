@@ -15,6 +15,7 @@ import {
   registrationOptions,
   response,
 } from "./passkeys.ts";
+import { readSecurity, saveCatalog } from "./security.ts";
 import { digest, maxCatalogBytes, Problem, random, type Store } from "./store.ts";
 
 const json = (value: unknown, status = 200, cookie?: string) =>
@@ -268,19 +269,9 @@ export async function cloud(
       // Older clients strip inventory data on read, even after refreshing the ETag.
       if (cmd.inventory !== inventoryVersion)
         throw new Problem(409, "Reload Kolek before saving to preserve workspace details.");
-      if (Buffer.byteLength(JSON.stringify(cmd.data)) > maxCatalogBytes)
-        throw new Problem(413, "The workspace exceeds 3.5 MiB.");
-      const record = {
-        ownerId,
-        id: "catalog",
-        data: cmd.data,
-        updatedAt: new Date().toISOString(),
-      };
-      const saved =
-        cmd.version === null
-          ? await store.create(record)
-          : await store.replace(record, cmd.version);
-      return json({ version: saved._etag, updatedAt: record.updatedAt });
+      return json(
+        await saveCatalog(store, ownerId, cmd.data, cmd.version, new Date().toISOString()),
+      );
     }
     const current = await store.read(ownerId, "catalog");
     if (cmd.op === "backup") {
@@ -289,10 +280,12 @@ export async function cloud(
       await store.upload(ownerId, catalog.parse(current.data));
       return json({ ok: true });
     }
+    const data = current ? catalog.parse(current.data) : null;
     return json({
       sessionId,
       expires: session.expires,
-      data: current ? catalog.parse(current.data) : null,
+      data,
+      security: data ? await readSecurity(store, ownerId, data, current?.updatedAt) : undefined,
       version: current?._etag ?? null,
       updatedAt: current?.updatedAt ?? null,
     });
