@@ -31,11 +31,11 @@ import {
   packageVersions,
   projectMatches,
   type Rule,
+  ruleVersionMatch,
   suggestionCategory,
   suggestionCounts,
   suggestions,
   technologies,
-  versionMatches,
 } from "../lib/catalog";
 import { AgentPrompt } from "./agent-prompt";
 import { CardCover } from "./card-cover";
@@ -521,6 +521,7 @@ export function Suggestions({
         <div className="rows">
           {Array.from(groups, ([id, group]) => {
             const rule = group[0].s;
+            const possible = group.filter(({ s }) => s.possible).length;
             return (
               <section className="rule-group" key={id}>
                 <div className="rule-head">
@@ -535,6 +536,7 @@ export function Suggestions({
                       {rule.technology} {rule.range}
                       {rule.requires && ` · ${rule.requires}`}
                       {!appId && ` · ${group.length} ${group.length === 1 ? "app" : "apps"}`}
+                      {!appId && possible > 0 && ` · ${possible} may need an update`}
                     </small>
                     <p>{rule.body}</p>
                     {rule.source && <small>{rule.source}</small>}
@@ -546,12 +548,18 @@ export function Suggestions({
                     ? [
                         ...new Set(
                           packageVersions(p, s.appId, rule.ecosystem, rule.technology).filter((v) =>
-                            versionMatches(v, rule.range),
+                            ruleVersionMatch(rule, v),
                           ),
                         ),
                       ].join(", ")
-                    : app?.stack.find((t) => t.name.toLowerCase() === s.technology.toLowerCase())
-                        ?.version;
+                    : app?.stack
+                        .filter(
+                          (t) =>
+                            t.name.toLowerCase() === s.technology.toLowerCase() &&
+                            (s.completed || ruleVersionMatch(rule, t.version)),
+                        )
+                        .map((t) => t.version)
+                        .join(", ");
                   return (
                     <div key={s.key} className="row suggestion">
                       {!appId && <Emblem cover={p.cover} favicon={app?.favicon ?? p.favicon} />}
@@ -565,6 +573,12 @@ export function Suggestions({
                           <small>
                             {s.technology} {version}
                           </small>
+                        )}
+                        {s.possible && (
+                          <p>
+                            <strong>May need an update.</strong> Check the exact version against the
+                            affected range.
+                          </p>
                         )}
                         {s.completed && (
                           <>

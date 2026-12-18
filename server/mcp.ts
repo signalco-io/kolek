@@ -4,7 +4,6 @@ import {
   type App,
   agentSnapshot,
   appContext,
-  applies,
   type Catalog,
   catalog,
   categories,
@@ -26,6 +25,7 @@ import {
   type Project,
   projectGroups,
   ruleInput,
+  ruleMatch,
   safe,
   screenshot,
   serviceInput,
@@ -215,7 +215,7 @@ export function tools(store: Store, owner: string, write: boolean) {
     "preview_suggestion",
     {
       description:
-        "Preview a proposed rule without saving. Set technology and a semver range. Set requires for another stack item on the same app or ecosystem for an exact registry package. Existing rules exclude closed targets. Pages default to 100 apps. Follow nextOffset until null.",
+        "Preview a proposed rule without saving. Set technology and a semver range. Security rules include partial version overlaps with possible=true. Verify the exact version for these apps. Set requires for another stack item on the same app or ecosystem for an exact registry package. Existing rules exclude closed targets. Pages default to 100 apps. Follow nextOffset until null.",
       annotations: readonly,
       inputSchema: z.strictObject({ rule: ruleInput, ...page }),
       outputSchema: previewOutput,
@@ -225,18 +225,29 @@ export function tools(store: Store, owner: string, write: boolean) {
         const { version, data } = await read();
         const existing = duplicateRule(data.rules, rule);
         const apps = data.projects.flatMap((p) =>
-          p.apps
-            .filter((a) => {
-              if (!applies(rule, a, p)) return false;
-              if (!existing) return true;
+          p.apps.flatMap((a) => {
+            if (existing) {
               const key = `${a.id}/${existing.id}`;
-              return (
-                !("archived" in existing && existing.archived) &&
-                !p.ignored.includes(key) &&
-                !p.completed?.some((c) => c.key === key)
-              );
-            })
-            .map((a) => ({ projectId: p.id, project: p.name, appId: a.id, app: a.name })),
+              if (
+                ("archived" in existing && existing.archived) ||
+                p.ignored.includes(key) ||
+                p.completed?.some((c) => c.key === key)
+              )
+                return [];
+            }
+            const match = ruleMatch(existing ?? rule, a, p);
+            return match
+              ? [
+                  {
+                    projectId: p.id,
+                    project: p.name,
+                    appId: a.id,
+                    app: a.name,
+                    ...(match === "possible" && { possible: true as const }),
+                  },
+                ]
+              : [];
+          }),
         );
         const { rows, total, nextOffset } = paginate(apps, { offset, limit });
         const visible = existing && (write || total) ? existing : undefined;
