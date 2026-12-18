@@ -8,6 +8,10 @@ const account = (page: Page) => page.getByRole("link", { name: "Account", exact:
 test.beforeEach(async ({ page }, info) => {
   let data = structuredClone(sample);
   if (info.title.startsWith("create a hierarchy")) data.projects = [];
+  if (info.title.startsWith("partial security")) {
+    for (const [i, version] of ["8.x", "8.4.2", "8.4.3", "7.x"].entries())
+      data.projects[0].apps[i].stack = [{ name: "Example Runtime", version }];
+  }
   if (info.title.startsWith("suggestion categories")) {
     const updatedAt = data.projects[0].updatedAt;
     data.projects[0].links = [
@@ -510,6 +514,45 @@ test("suggestion categories prioritize open security matches and retain per-app 
   await page.goto("/?section=Apps");
   await expect(link.locator('[data-category="good-practice"] b')).toHaveText("2");
 });
+test("partial security matches prompt a version check and respect ignore and restore", async ({
+  page,
+}) => {
+  await page.goto("/?section=Suggestions");
+  await button(page, "New suggestion").click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Title").fill("Review runtime patch");
+  await dialog.getByLabel("Recommendation").fill("Check this release.");
+  await dialog.getByLabel("Technology").fill("Example Runtime");
+  await dialog.getByLabel("Version range").fill(">=8 <8.4.3");
+  const preview = dialog.locator(".rule-preview");
+  await expect(preview).toContainText("1 matching app");
+  await expect(preview).not.toContainText("Garden");
+  await dialog.getByLabel("Category").selectOption("security-high");
+  await expect(preview).toContainText("1 app may need an update");
+  await expect(preview).toContainText("Canopy / Garden");
+  await button(page, "Create suggestion").click();
+  const group = page.locator(".rule-group").filter({ hasText: "Review runtime patch" });
+  const rows = group.locator(".suggestion");
+  await expect(rows).toHaveCount(2);
+  const warning = rows.filter({ hasText: "May need an update." });
+  await expect(warning).toHaveCount(1);
+  await expect(warning).toContainText("Example Runtime 8.x");
+  await expect(warning).toContainText("Check the exact version");
+  await warning.getByRole("link").click();
+  await expect(page.getByRole("heading", { name: "Garden", exact: true })).toBeVisible();
+  await expect(warning).toBeVisible();
+  expect(await page.locator("body").evaluate((el) => el.scrollWidth <= innerWidth)).toBe(true);
+  await warning.getByRole("button", { name: "Ignore" }).click();
+  await expect(warning).toHaveCount(0);
+  await page.reload();
+  await expect(warning).toHaveCount(0);
+  await button(page, "Ignored").click();
+  await expect(warning).toBeVisible();
+  await button(page, "Restore").click();
+  await button(page, "Open").click();
+  await expect(warning).toBeVisible();
+});
+
 test("grouped technology and suggestion views keep decisions per app", async ({ page }) => {
   await page.goto("/?section=Technologies");
   const pg = page.locator(".tech-group").filter({ hasText: "PostgreSQL" });

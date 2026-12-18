@@ -155,6 +155,10 @@ Set `rule.category` to `improvement` for an optimization or upgrade, `good-pract
 
 `list_suggestions` accepts a `category` filter and lists security rules first, from high to low. When a preview returns an existing ID, it also returns the saved category. Changing a rule’s category in **Manage rules** preserves its ID and all app decisions.
 
+Security rules include possible matches when a recorded version such as `8.x` or `8.4.x` partly overlaps the affected range. For a rule covering `>=8 <8.4.3`, an app on `8.4.x` may need an update, `8.4.2` matches, and `8.4.3` falls outside the range. Check the exact installed or deployed version before deciding. Ordinary inventory range filters, improvements and good practices still require full coverage.
+
+`preview_suggestion` and `list_apps` with `suggestionId` mark uncertain apps with `possible: true`. The same flag appears on individual evidence rows and open suggestions in app, project and snapshot reads. When one app has multiple versions, a definite match takes precedence. The optional `possibleAppCount` in `list_suggestions` counts the uncertain subset of `appCount`.
+
 Use the following `rule` for a preview when evaluating a hosting upgrade.
 
 ```json

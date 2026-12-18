@@ -14,6 +14,7 @@ import {
   packageName,
   repositoryName,
   resolution,
+  ruleVersionMatch,
   safe,
   sameTech,
   type snapshotSchema,
@@ -112,28 +113,34 @@ type TargetRule = Snapshot["projects"][number]["suggestions"][number];
 // Evaluate both ranges on the same piece of evidence, even when two
 // manifests install different versions of the same library for one app.
 function matchingEvidence(p: Snapshot["projects"][number], a: Target, r: TargetRule, f: Filter) {
-  const versions = (v: string) =>
-    versionMatches(v, r.range) && (!f.range || versionMatches(v, f.range));
+  function evidence(name: string, version: string) {
+    if (f.range && !versionMatches(version, f.range)) return [];
+    const match = ruleVersionMatch(r, version);
+    return match
+      ? [{ name, version, ...(match === "possible" && { possible: true as const }) }]
+      : [];
+  }
   if (!r.ecosystem)
     return a.stack
-      .filter((t) => sameTech(t.name, r.technology) && versions(t.version))
-      .map(({ name, version }) => ({ name, version }));
+      .filter((t) => sameTech(t.name, r.technology))
+      .flatMap(({ name, version }) => evidence(name, version));
   return manifestsFor(p, a.id).flatMap(({ repository, manifest: m }) =>
     (!f.repository || sameTech(f.repository, repository)) &&
     sameTech(m.ecosystem, r.ecosystem ?? "")
       ? m.dependencies
-          .filter((d) => d.name === r.technology && versions(d.version))
-          .map((d) => ({
-            name: d.name,
-            version: d.version,
-            ecosystem: m.ecosystem,
-            repository,
-            path: m.path,
-            revision: m.revision,
-            stale:
-              p.repositories?.find((x) => x.fullName === repository)?.scans[0].revision !==
-              m.revision,
-          }))
+          .filter((d) => d.name === r.technology)
+          .flatMap((d) =>
+            evidence(d.name, d.version).map((item) => ({
+              ...item,
+              ecosystem: m.ecosystem,
+              repository,
+              path: m.path,
+              revision: m.revision,
+              stale:
+                p.repositories?.find((x) => x.fullName === repository)?.scans[0].revision !==
+                m.revision,
+            })),
+          )
       : [],
   );
 }
@@ -559,7 +566,14 @@ export function registerDiscovery(
             ? { stack: a.stack.map(({ name, version, category }) => ({ name, version, category })) }
             : {}),
           ...(f.includeLinks ? { links: a.links ?? [], projectLinks: p.links ?? [] } : {}),
-          ...(match ? { key: match.key } : {}),
+          ...(match
+            ? {
+                key: match.key,
+                possible: evidence
+                  ? evidence.every((e) => e.possible) || undefined
+                  : match.possible,
+              }
+            : {}),
           ...(evidence
             ? { matched: evidence.slice(0, 20), matchedCount: evidence.length }
             : f.packageName || f.ecosystem
@@ -597,7 +611,7 @@ export function registerDiscovery(
   );
   register(
     "suggestions",
-    "Group open suggestions by rule with affected app and project counts. Filter by category or target technology. Pass id as suggestionId to list_apps.",
+    "Group open suggestions by rule. appCount includes possibleAppCount apps that may need an update. Verify their exact versions. Filter by category or target technology. Pass id as suggestionId to list_apps.",
     { ...criteria, category: suggestionCategory.optional() },
     (s, f) => {
       const items = select(s, {
@@ -618,10 +632,12 @@ export function registerDiscovery(
                     ? f.technology === r.technology
                     : sameTech(f.technology, r.technology))) &&
                 (!f.packageName || (r.ecosystem && r.technology === f.packageName)) &&
-                (!f.ecosystem || (r.ecosystem && sameTech(f.ecosystem, r.ecosystem))) &&
-                matchingEvidence(p, a, r, f).length > 0,
+                (!f.ecosystem || (r.ecosystem && sameTech(f.ecosystem, r.ecosystem))),
             )
-            .map((r) => ({ p, r })),
+            .flatMap((r) => {
+              const evidence = matchingEvidence(p, a, r, f);
+              return evidence.length ? [{ p, r, possible: evidence.every((e) => e.possible) }] : [];
+            }),
         ),
       );
       return Array.from(
@@ -650,6 +666,7 @@ export function registerDiscovery(
             source,
             updatedAt,
             appCount: used.length,
+            possibleAppCount: used.filter((x) => x.possible).length || undefined,
             projectCount: new Set(used.map((x) => x.p.id)).size,
           };
         },

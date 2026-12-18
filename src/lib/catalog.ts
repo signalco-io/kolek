@@ -1,4 +1,5 @@
 import satisfies from "semver/functions/satisfies.js";
+import minVersion from "semver/ranges/min-version.js";
 import subset from "semver/ranges/subset.js";
 import validRange from "semver/ranges/valid.js";
 import { z } from "zod";
@@ -591,40 +592,50 @@ const builtIns: (Proposal & { id: string })[] = [
     body: "Test the largest image at mobile and desktop widths. Compare delivered bytes before and after adding responsive sources.",
   },
 ];
-// A provider setting such as 22.x describes an interval. Match it only
-// when the whole interval satisfies the rule. Unknown versions match * only.
+// Inventory filters and non-security recommendations require full coverage.
+function partialVersion(label: string) {
+  return /^v?\d+(?:\.(?:\d+|[xX*])(?:\.[xX*])?)?$/.test(label) && !!validRange(label);
+}
 export function versionMatches(label: string, range: string) {
   if (range === "*") return true;
   if (!label) return false;
   if (satisfies(label, range)) return true;
-  return (
-    /^v?\d+(?:\.(?:\d+|[xX*])){0,2}$/.test(label) && !!validRange(label) && subset(label, range)
-  );
+  return partialVersion(label) && !!validRange(range) && subset(label, range);
+}
+export function ruleVersionMatch(rule: Pick<Proposal, "category" | "range">, label: string) {
+  if (versionMatches(label, rule.range)) return "match";
+  if (!rule.category.startsWith("security-") || !partialVersion(label)) return;
+  // Intersect each alternative separately. Wildcards describe stable releases,
+  // so an overlap containing only prereleases must not trigger a warning.
+  for (const part of validRange(rule.range)?.split("||") ?? []) {
+    const first = minVersion(`${label} ${part}`);
+    if (!first) continue;
+    const stable = `${first.major}.${first.minor}.${first.patch}`;
+    if (satisfies(stable, label) && satisfies(stable, part)) return "possible";
+  }
 }
 export function sameTech(a: string, b: string) {
   return a.toLowerCase() === b.toLowerCase();
 }
-export function applies(
+export function ruleMatch(
   rule: Proposal,
   app: Pick<App, "stack" | "lifecycle"> & { id?: string },
   project?: Pick<Project, "repositories">,
 ) {
-  return (
-    app.lifecycle !== "retired" &&
-    app.lifecycle !== "archived" &&
-    (!rule.requires || app.stack.some((t) => sameTech(t.name, rule.requires ?? ""))) &&
-    (rule.ecosystem
-      ? !!(
-          app.id &&
-          project &&
-          packageVersions(project, app.id, rule.ecosystem, rule.technology).some((v) =>
-            versionMatches(v, rule.range),
-          )
-        )
-      : app.stack.some(
-          (t) => sameTech(t.name, rule.technology) && versionMatches(t.version, rule.range),
-        ))
-  );
+  if (app.lifecycle === "retired" || app.lifecycle === "archived") return;
+  if (rule.requires && !app.stack.some((t) => sameTech(t.name, rule.requires ?? ""))) return;
+  const versions = rule.ecosystem
+    ? app.id && project && packageVersions(project, app.id, rule.ecosystem, rule.technology)
+    : app.stack.filter((t) => sameTech(t.name, rule.technology)).map((t) => t.version);
+  if (!versions) return;
+  // One affected version takes precedence over partial evidence in another manifest.
+  let possible = false;
+  for (const version of versions) {
+    const match = ruleVersionMatch(rule, version);
+    if (match === "match") return match;
+    if (match === "possible") possible = true;
+  }
+  if (possible) return "possible";
 }
 export function duplicateRule(rules: Rule[] | undefined, input: Proposal) {
   return [...builtIns, ...(rules ?? [])].find(
@@ -643,9 +654,19 @@ export function appSuggestions(p: Project, a: App, rules: Rule[] = []) {
     const key = `${a.id}/${rule.id}`;
     const completed = p.completed?.find((c) => c.key === key);
     const ignored = p.ignored.includes(key);
-    if (!completed && (("archived" in rule && rule.archived) || !applies(rule, a, p))) return [];
+    if (!completed && "archived" in rule && rule.archived) return [];
+    const match = !completed && ruleMatch(rule, a, p);
+    if (!completed && !match) return [];
     return [
-      { ...rule, key, appId: a.id, app: a.name, ignored, ...(completed ? { completed } : {}) },
+      {
+        ...rule,
+        key,
+        appId: a.id,
+        app: a.name,
+        ignored,
+        ...(match === "possible" && { possible: true as const }),
+        ...(completed ? { completed } : {}),
+      },
     ];
   });
 }
@@ -740,6 +761,10 @@ const exportedSuggestion = z.object({
   app: name,
   appId: id.optional(),
   ignored: z.literal(false),
+  possible: z
+    .literal(true)
+    .optional()
+    .describe("The version may be affected. Verify the exact version before updating."),
   requires: name.optional(),
   source: safe(250).optional(),
   updatedAt: z.iso.datetime().optional(),
