@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { type Catalog, defaultSecuritySources, securitySources } from "../lib/catalog";
 import type { Remote } from "../lib/session";
+import { stamp } from "./date";
 
 export function SecuritySources({
   remote: { data, security },
@@ -13,11 +14,12 @@ export function SecuritySources({
 }) {
   const current: NonNullable<Catalog["securitySources"]> =
     data.securitySources ?? defaultSecuritySources;
+  const oneTime = data.securitySources === undefined && security?.offline;
   const [osv, setOsv] = useState(current.osv);
   const [kev, setKev] = useState(current.kev);
   const [names, setNames] = useState(current.exclude?.join(", ") ?? "");
   const [error, setError] = useState("");
-  const [saved, setSaved] = useState(false);
+  const [saved, setSaved] = useState("");
   const exclude = [
     ...new Set(
       names
@@ -29,18 +31,53 @@ export function SecuritySources({
   const changed =
     osv !== current.osv || kev !== current.kev || exclude.join() !== (current.exclude ?? []).join();
 
+  async function persist(sources: typeof current, remove = false) {
+    setError("");
+    try {
+      await save({ ...data, securitySources: sources });
+      if (!remove) setNames(exclude.join(", "));
+      setSaved(remove ? "One-time report removed." : "Security sources saved.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not save security sources.");
+    }
+  }
+
   return (
     <section aria-labelledby="security-sources" data-uier-decorative="">
       <h2 id="security-sources" tabIndex={-1}>
         Security sources
       </h2>
+      {oneTime && (
+        <>
+          <div>
+            <strong>
+              One-time CVE report{security.checkedAt && <> · {stamp(security.checkedAt)}</>}
+            </strong>
+            <p>
+              Automatic checks are off. Kolek compared package versions with downloaded OSV and CISA
+              KEV data. Coverage is partial. No workspace data went to either source. Saving source
+              settings removes this report.
+            </p>
+          </div>
+          <div className="inline">
+            <button
+              type="button"
+              className="button"
+              disabled={saving}
+              onClick={() => persist(current, true)}
+            >
+              Remove one-time report
+            </button>
+          </div>
+        </>
+      )}
       <p>
-        Check direct dependencies linked to apps after inventory updates and daily. Review matches
-        in Suggestions.
+        Enable OSV to check direct dependencies linked to apps after inventory updates and daily.
+        Review matches in Suggestions.
       </p>
       <form
         onChange={() => {
-          setSaved(false);
+          setSaved("");
           setError("");
         }}
         onSubmit={async (event) => {
@@ -55,13 +92,7 @@ export function SecuritySources({
             setError("Enter up to 100 package names or prefixes such as @team/*.");
             return;
           }
-          try {
-            await save({ ...data, securitySources: sources.data });
-            setNames(exclude.join(", "));
-            setSaved(true);
-          } catch (e) {
-            setError(e instanceof Error ? e.message : "Could not save security sources.");
-          }
+          await persist(sources.data);
         }}
       >
         <fieldset disabled={saving}>
@@ -116,12 +147,12 @@ export function SecuritySources({
             <button type="submit" className="button primary" disabled={!changed}>
               Save sources
             </button>
-            {saved && <small role="status">Security sources saved.</small>}
+            {saved && <small role="status">{saved}</small>}
           </div>
           {error && <p role="alert">{error}</p>}
         </fieldset>
       </form>
-      {current.osv && (
+      {current.osv && !security?.offline && (
         <div role="status">
           {security?.pending && <small>Checking packages…</small>}
           {security?.failed && (

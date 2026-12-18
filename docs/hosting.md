@@ -63,6 +63,16 @@ The private [Vercel Schedule](https://vercel.com/docs/schedules/quickstart) `dai
 
 After deployment, verify the schedule and its execution history under **Schedules**. A conditional lease prevents concurrent runs. Four workers check eligible workspaces. They stop taking new work as the deadline approaches. Failures or unfinished work surface as a failed run. Use **Run Schedule** to retry. Completed daily checks for unchanged inputs are skipped that UTC day and deferred work gets priority. Each workspace check is bounded to 10,000 package queries, 500 distinct advisory IDs, 20,000 matches and a 640 KiB report budget. A timeout or limit leaves an incomplete check visible in settings.
 
+### One-time CVE backfill
+
+The private function can also compare existing inventory with [OSV bulk archives](https://google.github.io/osv.dev/data/) and the public CISA KEV catalog. It downloads whole ecosystem archives. Package names, versions and customer identifiers stay inside Kolek. The snapshot covers CVE aliases on explicit affected versions and supported SemVer intervals. It skips withdrawn advisories and malware reports. Other ecosystem-specific ranges without a matching published version may be missed. The snapshot shows the check date. A later inventory change filters out obsolete matches without checking new packages.
+
+The job skips samples, empty inventories, existing reports and workspaces with any explicit source settings. It creates a separate report only after confirming the catalog version is unchanged. Saving disabled sources removes the snapshot. Opting in requests a fresh online report. The operation never modifies a catalog, backup or suggestion decision.
+
+1. Pick a UTC cutoff at or before the current time. Set the production-only `KOLEK_ADVISORY_BACKFILL` deployment variable to `preview/<cutoff>` using a full ISO timestamp with milliseconds, for example `preview/2026-03-01T04:05:00.000Z`. The option expires 24 hours after the cutoff. Deploy and invoke `daily-advisories` in Vercel Schedules. The normal opt-in daily check still runs. Preview does no snapshot writes.
+2. Check the aggregate counts in the function logs. To persist the reports, deploy with `apply/<cutoff>` using the same cutoff and invoke the schedule again. Each batch handles up to 100 workspaces and 10,000 package versions. The function reports failed, changed or deferred work as incomplete. Replays skip existing reports. Investigate failures and review changes before retrying.
+3. Check the write counts and schedule history. Remove the variable and redeploy to disarm the backfill immediately. Otherwise the cutoff expires automatically. Removing the variable leaves existing reports intact.
+
 ## Access and limits
 
 - Creating an account starts a personal workspace. Up to 20 named passkeys can access it. The server verifies origin, relying party and user verification. Challenges expire in three minutes and are consumed once. An eight-hour HTTP-only secure session cookie is separate from project data. Sign out after use.

@@ -35,6 +35,9 @@ importers:
       '@vercel/schedules':
         specifier: 0.1.0
         version: 0.1.0
+      fflate:
+        specifier: 0.8.4
+        version: 0.8.4
       geist:
         specifier: 1.10.0
         version: 1.10.0(next@16.5.1(@playwright/test@1.66.0)(@types/node@26.6.12)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))
@@ -1034,6 +1037,9 @@ packages:
   fast-xml-parser@5.12.1:
     resolution: {integrity: sha512-wR8dO/fx+z8C5exuem1e7BKOWvjsuzvjS/tvA/Xu3Z1zQqJGcXrPzXbcAiaMgp2KjreEROcTkmnnisrcmJ2hYQ==}
     hasBin: true
+
+  fflate@0.8.4:
+    resolution: {integrity: sha512-31zLjOeUJqsPvFbeH42HtJbWsD1yuoqmx8qkBr34rC7FbWbN8R8wdFydoXLcT2zM+LjOdXZxUQ6e7lcub5vuoQ==}
 
   finalhandler@2.1.1:
     resolution: {integrity: sha512-S8KoZgRZN+a5rNwqTxlZZePjT/4cnm0ROV70LedRHZ0p8u9fRID0hJUZQpkKLzro8LfmC8sx23bY6tVNxv8pQA==}
@@ -2577,6 +2583,8 @@ snapshots:
       path-expression-matcher: 1.6.2
       strnum: 2.5.1
       xml-naming: 0.3.1
+
+  fflate@0.8.4: {}
 
   finalhandler@2.1.1(supports-color@7.2.0):
     dependencies:

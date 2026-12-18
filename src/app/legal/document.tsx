@@ -43,7 +43,11 @@ export function Document({ page, children }: { page: Policy; children: ReactNode
         </nav>
         <main>
           <h1>{policies[page].title}</h1>
-          <time dateTime="2026-12-15">Last updated 15 December 2026</time>
+          {page === "privacy" ? (
+            <time dateTime="2026-12-18">Last updated 18 December 2026</time>
+          ) : (
+            <time dateTime="2026-12-15">Last updated 15 December 2026</time>
+          )}
           {children}
         </main>
       </div>

@@ -30,7 +30,7 @@ function queryFor(item: PackageQuery) {
   };
 }
 
-function inventory(data: Catalog) {
+export function inventory(data: Catalog) {
   const excludes = (data.securitySources?.exclude ?? []).map((s) => s.toLowerCase());
   const targets = new Map<string, { item: PackageQuery; index: number }>();
   const packages: PackageQuery[] = [];
@@ -112,10 +112,16 @@ function findingsFor(
   return [...matches.values()];
 }
 
-const reportId = "advisories";
-function previousReport(previous: Document | undefined, input: Inventory, kev: boolean) {
+export const reportId = "advisories";
+function previousReport(
+  previous: Document | undefined,
+  input: Inventory,
+  kev: boolean,
+  offline = false,
+): SecurityReport {
   const parsed = securityReport.safeParse(previous?.report);
-  if (!parsed.success) return { checked: 0, skipped: input.skipped, findings: [] };
+  if (!parsed.success || !!parsed.data.offline !== offline)
+    return { checked: 0, skipped: input.skipped, findings: [] };
   const report = parsed.data;
   return {
     ...report,
@@ -126,6 +132,25 @@ function previousReport(previous: Document | undefined, input: Inventory, kev: b
   };
 }
 
+export function matchedFindings(
+  input: Inventory,
+  matches: Advisory[][],
+  known: Set<string> | undefined,
+  previous: Finding[] = [],
+) {
+  const byPackage = Map.groupBy(previous, coordinates);
+  const findings = [];
+  let bytes = 0;
+  for (const { item, index } of input.targets.values()) {
+    const group = findingsFor(item, matches[index], known, byPackage.get(coordinates(item)));
+    bytes += Buffer.byteLength(JSON.stringify(group));
+    // Leave room for a maximum-sized catalog in the same cloud response.
+    if (bytes > 640 * 1024) return;
+    findings.push(...group);
+  }
+  return findings;
+}
+
 async function check(
   input: Inventory,
   previous: SecurityReport,
@@ -134,7 +159,7 @@ async function check(
 ): Promise<SecurityReport> {
   const attemptedAt = new Date().toISOString();
   const signal = AbortSignal.timeout(daily ? 25_000 : 18_000);
-  const { packages, targets, skipped } = input;
+  const { packages, skipped } = input;
   const [osv, kev] = await Promise.allSettled([
     packages.length ? queryOsv(packages, signal) : Promise.resolve([]),
     useKev && packages.length ? queryKev(signal) : Promise.resolve(new Set<string>()),
@@ -142,17 +167,8 @@ async function check(
   const kevFailed = kev.status === "rejected";
   const known = kev.status === "fulfilled" ? kev.value : undefined;
   if (osv.status === "fulfilled") {
-    const byPackage = Map.groupBy(previous.findings, coordinates);
-    const findings = [];
-    let bytes = 0;
-    for (const { item, index } of targets.values()) {
-      const group = findingsFor(item, osv.value[index], known, byPackage.get(coordinates(item)));
-      bytes += Buffer.byteLength(JSON.stringify(group));
-      // Leave room for a maximum-sized catalog in the same cloud response.
-      if (bytes > 640 * 1024) break;
-      findings.push(...group);
-    }
-    if (bytes <= 640 * 1024) {
+    const findings = matchedFindings(input, osv.value, known, previous.findings);
+    if (findings) {
       return securityReport.parse({
         attemptedAt,
         checkedAt: new Date().toISOString(),
@@ -186,7 +202,7 @@ export async function refreshSecurity(
     if (!current) return "skipped";
     const data = catalog.parse(current.data);
     if (!data.securitySources?.osv) {
-      if (previous) await store.remove(previous);
+      if (previous && data.securitySources) await store.remove(previous);
       return "skipped";
     }
     const input = inventory(data);
@@ -238,13 +254,18 @@ export async function readSecurity(
   updatedAt: unknown,
   afterSave = false,
 ): Promise<SecurityReport | undefined> {
-  if (!data.securitySources?.osv) {
-    if (afterSave && data.securitySources) await refreshSecurity(store, owner);
+  if (data.securitySources && !data.securitySources.osv) {
+    if (afterSave) await refreshSecurity(store, owner);
     return;
   }
   try {
-    const input = inventory(data);
     const previous = await store.read(owner, reportId);
+    if (!data.securitySources) {
+      if (!previous) return;
+      const report = previousReport(previous, inventory(data), true, true);
+      return report.checkedAt ? report : undefined;
+    }
+    const input = inventory(data);
     const report = previousReport(previous, input, data.securitySources.kev);
     if (previous?.fingerprint === input.fingerprint) return report;
     if (afterSave) {
@@ -258,6 +279,7 @@ export async function readSecurity(
     const pending = typeof updatedAt === "string" && Date.now() - Date.parse(updatedAt) < 40_000;
     return { ...report, pending, failed: !pending };
   } catch {
+    if (!data.securitySources) return;
     return { checked: 0, skipped: 0, failed: true, findings: [] };
   }
 }

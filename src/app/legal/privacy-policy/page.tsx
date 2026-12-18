@@ -47,7 +47,13 @@ export default function Privacy() {
         client or AI provider may keep information it already received under its own terms.
         Downloaded files are unencrypted and remain under your control.
       </p>
-      <h2>Optional package checks</h2>
+      <h2>Package checks</h2>
+      <p>
+        If you have not chosen security sources, we may prepare a one-time report by comparing
+        recorded package versions with downloaded OSV and CISA KEV data. We do this inside Kolek
+        without sending workspace data to either source. Automatic checks remain off. You can remove
+        the report under <strong>Workspace settings → Security sources</strong>.
+      </p>
       <p>
         If you enable OSV in Workspace settings, our server sends package ecosystems, registry names
         and exact versions to <a href="https://osv.dev/">OSV.dev</a> after inventory updates and

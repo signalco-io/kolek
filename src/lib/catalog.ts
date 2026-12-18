@@ -377,6 +377,7 @@ const finding = z.object({
 });
 export type Finding = z.infer<typeof finding>;
 export const securityReport = z.object({
+  offline: z.literal(true).optional(),
   checkedAt: z.iso.datetime().optional(),
   attemptedAt: z.iso.datetime().optional(),
   pending: z.boolean().optional(),
@@ -395,10 +396,10 @@ export function isAdvisory(rule: { id: string }) {
 export function evaluationRules(data: Catalog, report?: SecurityReport): Rule[] {
   const rules = data.rules ?? [];
   const sources = data.securitySources;
-  if (!sources?.osv || !report?.checkedAt) return rules;
+  if (!report?.checkedAt || (report.offline ? sources !== undefined : !sources?.osv)) return rules;
   const updatedAt = report.checkedAt;
   const automatic = report.findings.map((item): Rule => {
-    const exploited = sources.kev && item.exploited;
+    const exploited = (report.offline || sources?.kev) && item.exploited;
     const severity = exploited ? "high" : item.severity === "unknown" ? "medium" : item.severity;
     const label = item.cves[0] ?? item.advisory;
     return {
