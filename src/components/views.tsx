@@ -427,6 +427,20 @@ export function Knowledge({
   );
 }
 
+function advisoryStatus(report: SecurityReport) {
+  if (report.offline)
+    return (
+      <>
+        One-time CVE report{report.checkedAt && <> · {stamp(report.checkedAt)}</>}. Coverage is
+        partial. Automatic checks are off.
+      </>
+    );
+  if (report.pending) return "Checking package advisories…";
+  if (report.failed) return "OSV could not finish the check. Package findings may be incomplete.";
+  if (report.kevFailed) return "CISA KEV could not refresh. Exploitation flags may be out of date.";
+  return report.checkedAt && <>Package advisories checked {stamp(report.checkedAt)}.</>;
+}
+
 export function Suggestions({
   projects,
   actions,
@@ -482,15 +496,7 @@ export function Suggestions({
       )}
       {actions.security && (
         <small role="status" className="security-status">
-          {actions.security.pending
-            ? "Checking package advisories…"
-            : actions.security.failed
-              ? "OSV could not finish the check. Package findings may be incomplete."
-              : actions.security.kevFailed
-                ? "CISA KEV could not refresh. Exploitation flags may be out of date."
-                : actions.security.checkedAt && (
-                    <>Package advisories checked {stamp(actions.security.checkedAt)}.</>
-                  )}{" "}
+          {advisoryStatus(actions.security)}{" "}
           <Route href="/?section=Settings#security-sources">Security sources</Route>
         </small>
       )}

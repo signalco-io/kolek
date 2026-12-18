@@ -34,7 +34,7 @@ function summary(text = "") {
   if (!line || /<\/?[a-z!]|\/\/|\b(?:www\.|javascript:|data:|mailto:)/i.test(line)) return fallback;
   return plainText.safeParse(line.slice(0, 240)).data ?? fallback;
 }
-const affected = z.object({
+export const affected = z.object({
   package: z.object({ ecosystem: z.string(), name: z.string() }).optional(),
   ecosystem_specific: severity.optional(),
   database_specific: severity.optional(),
@@ -49,7 +49,7 @@ const affected = z.object({
     )
     .optional(),
 });
-const detail = reference.extend({
+export const detail = reference.extend({
   withdrawn: z.iso.datetime().optional(),
   aliases: z.array(z.string()).optional(),
   summary: z.string().optional().transform(summary),
@@ -141,7 +141,7 @@ function fix(ranges: NonNullable<z.infer<typeof affected>["ranges"]>, version: s
   if (fixes.size === 1) return [...fixes][0];
 }
 
-function advisory(record: Detail, query: PackageQuery): Advisory {
+export function advisory(record: Detail, query: PackageQuery): Advisory {
   const matches = (record.affected ?? []).filter(
     (a) => a.package?.ecosystem === query.ecosystem && a.package.name === query.name,
   );

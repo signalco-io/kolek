@@ -1,7 +1,20 @@
 import { expect, type Page, test } from "@playwright/test";
-import { type Catalog, catalog, type SecurityReport } from "../src/lib/catalog.ts";
+import { type Catalog, catalog, type Finding, type SecurityReport } from "../src/lib/catalog.ts";
 import { exampleScan } from "../src/lib/example-scan.ts";
 import { sample } from "../src/lib/sample.ts";
+
+const finding: Finding = {
+  id: `osv-${"a".repeat(32)}`,
+  name: "field-maps",
+  ecosystem: "npm",
+  version: "2.4.0",
+  advisory: "OSV-DEMO-0001",
+  cves: ["CVE-2099-0001"],
+  severity: "low",
+  exploited: true,
+  summary: "Example tile cache issue.",
+  fixed: "2.4.1",
+};
 
 async function mockWorkspace(page: Page, initial: Catalog, security: SecurityReport) {
   const workspace = { data: initial, version: 1 };
@@ -13,10 +26,12 @@ async function mockWorkspace(page: Page, initial: Catalog, security: SecurityRep
       workspace.data = catalog.parse(cmd.data);
       workspace.version++;
     }
+    const sources = workspace.data.securitySources;
+    const visible = security.offline ? sources === undefined : sources?.osv;
     return route.fulfill({
       json: {
         version: String(workspace.version),
-        security: workspace.data.securitySources?.osv ? security : undefined,
+        security: visible ? security : undefined,
         ...(cmd.op === "read"
           ? { sessionId: "test", expires: Date.now() + 3600000, data: workspace.data }
           : { updatedAt: new Date().toISOString() }),
@@ -125,23 +140,11 @@ test("a refreshed advisory can be ignored and restored only on the affected app"
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   await page.goto("/?section=Suggestions&category=security-high");
   await expect(page.getByText("No matching suggestions.")).toBeVisible();
-  const id = `osv-${"a".repeat(32)}`;
   security.pending = false;
   security.checkedAt = "2026-07-14T08:30:00Z";
   security.attemptedAt = security.checkedAt;
   security.checked = 2;
-  security.findings.push({
-    id,
-    name: "field-maps",
-    ecosystem: "npm",
-    version: "2.4.0",
-    advisory: "OSV-DEMO-0001",
-    cves: ["CVE-2099-0001"],
-    severity: "low",
-    exploited: true,
-    summary: "Example tile cache issue.",
-    fixed: "2.4.1",
-  });
+  security.findings.push(finding);
   const group = page.locator(".rule-group").filter({ hasText: "CVE-2099-0001" });
   await expect(group).toBeVisible({ timeout: 8000 });
   expect(workspace.version).toBe(1);
@@ -162,7 +165,7 @@ test("a refreshed advisory can be ignored and restored only on the affected app"
   await button("Close dialog").press("Enter");
   await button("Ignore").press("Enter");
   await expect(group).toHaveCount(0);
-  expect(workspace.data.projects[0].ignored).toEqual([`${project.apps[0].id}/${id}`]);
+  expect(workspace.data.projects[0].ignored).toEqual([`${project.apps[0].id}/${finding.id}`]);
   expect(workspace.data.rules).toEqual(data.rules);
   await page.reload();
   await expect(page.getByText("No matching suggestions.")).toBeVisible();
@@ -176,4 +179,68 @@ test("a refreshed advisory can be ignored and restored only on the affected app"
   await page.getByRole("link", { name: "Security sources" }).press("Enter");
   await expect(page.getByRole("heading", { name: "Security sources" })).toBeFocused();
   await expect(page.getByRole("checkbox", { name: "OSV" })).toBeInViewport();
+});
+
+test("a one-time CVE report shows its date and can be removed with automatic checks off", async ({
+  page,
+}) => {
+  const project = structuredClone(sample.projects[0]);
+  exampleScan(project);
+  const workspace = await mockWorkspace(
+    page,
+    { version: 1, sample: false, projects: [project] },
+    {
+      offline: true,
+      checkedAt: "2026-07-14T08:30:00Z",
+      checked: 1,
+      skipped: 2,
+      findings: [finding],
+    },
+  );
+  const suggestions = "/?section=Suggestions&category=security-high";
+  await page.goto(suggestions);
+  const status = page.locator(".security-status");
+  await expect(status).toContainText("One-time CVE report · Jul 14, 2026");
+  await expect(status).toContainText("Coverage is partial. Automatic checks are off.");
+  await expect(page.getByText("CVE-2099-0001 · field-maps")).toBeVisible();
+  expect(await page.evaluate(() => document.body.scrollWidth <= innerWidth)).toBe(true);
+  await status.getByRole("link", { name: "Security sources" }).press("Enter");
+  const sources = page.getByRole("region", { name: "Security sources" });
+  await expect(sources).toContainText("One-time CVE report · Jul 14, 2026");
+  await expect(sources).toContainText("No workspace data went to either source.");
+  await expect(sources.getByRole("checkbox", { name: "OSV" })).not.toBeChecked();
+  await expect(sources.getByRole("button", { name: "Save sources" })).toBeDisabled();
+  expect(await page.evaluate(() => document.body.scrollWidth <= innerWidth)).toBe(true);
+  await sources.getByRole("button", { name: "Remove one-time report" }).press("Enter");
+  await expect(sources).toContainText("One-time report removed.");
+  expect(workspace.data.securitySources).toEqual({ osv: false, kev: true });
+  await expect(sources).not.toContainText("One-time CVE report");
+  await page.goto(suggestions);
+  await expect(page.getByText("No matching suggestions.")).toBeVisible();
+  await expect(status).toHaveCount(0);
+});
+
+test("saving source choices replaces a one-time report even with OSV off", async ({ page }) => {
+  const workspace = await mockWorkspace(
+    page,
+    { version: 1, sample: false, projects: [] },
+    {
+      offline: true,
+      checkedAt: "2026-07-14T08:30:00Z",
+      checked: 0,
+      skipped: 2,
+      findings: [],
+    },
+  );
+  await page.goto("/?section=Settings");
+  const sources = page.getByRole("region", { name: "Security sources" });
+  await expect(sources).toContainText("One-time CVE report");
+  await sources.getByRole("checkbox", { name: "CISA KEV" }).uncheck();
+  await sources.getByRole("button", { name: "Save sources" }).click();
+  await expect(sources).toContainText("Security sources saved.");
+  expect(workspace.data.securitySources).toEqual({ osv: false, kev: false });
+  await expect(sources).not.toContainText("One-time CVE report");
+  await page.reload();
+  await expect(sources).toBeVisible();
+  await expect(sources.getByRole("button", { name: "Remove one-time report" })).toHaveCount(0);
 });

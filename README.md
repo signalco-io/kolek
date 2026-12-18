@@ -22,6 +22,8 @@ Kolek keeps a project's apps, stack, infrastructure notes and decisions together
 
 Open **Workspace settings → Security sources**. Exclude private registry names or scopes such as `@studio/*` before enabling **OSV**. Kolek sends eligible package names, ecosystems and exact versions to OSV after inventory updates and daily. **CISA KEV** highlights matches with known exploitation. Review the [coverage and data sent](docs/hosting.md#package-advisories) before opting in.
 
+Existing workspaces may also have a dated, one-time CVE report in **Suggestions**. Kolek matches these versions against downloaded public data inside the service. This leaves automatic checks off. Remove the report or opt into automatic checks under **Security sources**.
+
 Find results under **Suggestions**. Open the advisory to check applicability and available fixes. Ignore and restore individual app matches as usual. Updating the inventory to a fixed version removes the matching suggestion.
 
 ### Query from a terminal

@@ -12,6 +12,7 @@ export type Document = RecordData & { _etag: string };
 export type Store = {
   defer?: (task: Promise<unknown>) => void;
   securityOwners?: () => AsyncIterable<string>;
+  catalogOwners?: () => AsyncIterable<string>;
   read: (owner: string, id: string) => Promise<Document | undefined>;
   create: (record: RecordData) => Promise<Document>;
   replace: (record: RecordData, etag: string) => Promise<Document>;
@@ -66,16 +67,18 @@ export function azureStore(records: Container, backups: ContainerClient): Store 
   function backup(owner: string) {
     return backups.getBlockBlobClient(`workspaces/${owner}/backup.json`);
   }
+  async function* owners(predicate: string) {
+    const pages = records.items.query<string>(
+      `SELECT VALUE c.ownerId FROM c WHERE c.id = 'catalog'${predicate}`,
+      { enableScanInQuery: true, maxItemCount: 100 },
+    );
+    for await (const { resources } of pages.getAsyncIterator()) yield* resources;
+  }
   return {
-    async *securityOwners() {
-      // The opt-in flag sits outside the compressed catalog. This one daily query
-      // scans excluded paths and projects only the workspace partition keys.
-      const pages = records.items.query<string>(
-        "SELECT VALUE c.ownerId FROM c WHERE c.id = 'catalog' AND c.securityEnabled = true",
-        { enableScanInQuery: true, maxItemCount: 100 },
-      );
-      for await (const { resources } of pages.getAsyncIterator()) yield* resources;
-    },
+    // The opt-in flag sits outside the compressed catalog. Only the operator
+    // backfill enumerates the other partitions.
+    securityOwners: () => owners(" AND c.securityEnabled = true"),
+    catalogOwners: () => owners(""),
     async read(owner, id) {
       try {
         const item = (await records.item(id, owner).read<Document>()).resource;
