@@ -10,11 +10,91 @@ import {
   mergeStack,
   parseStack,
   projectMatches,
+  ruleVersionMatch,
   snapshotSchema,
   suggestionCounts,
   suggestions,
 } from "../src/lib/catalog.ts";
+import { exampleScan } from "../src/lib/example-scan.ts";
 import { sample } from "../src/lib/sample.ts";
+
+test("security ranges warn on partial overlaps while retaining definite and disjoint results", () => {
+  const range = ">=8.0.0 <8.4.3 || >=9.0.0-alpha.0 <9.0.0-alpha.4";
+  for (const category of ["security-high", "security-medium", "security-low"] as const) {
+    const match = (label: string) => ruleVersionMatch({ category, range }, label);
+    for (const label of ["v8.x", "8", "8.4", "8.4.X", "8.*"])
+      assert.equal(match(label), "possible", label);
+    for (const label of ["8.3.x", "8.4.2", "9.0.0-alpha.2"])
+      assert.equal(match(label), "match", label);
+    for (const label of [
+      "8.4.3",
+      "7.x",
+      "8.5.x",
+      "9.x",
+      "9.0.0-alpha.4",
+      "",
+      "unknown",
+      ">=8",
+      "x",
+    ])
+      assert.equal(match(label), undefined, label);
+    assert.equal(ruleVersionMatch({ category, range: ">=8.2.0-beta.1 <8.2.0" }, "8.x"), undefined);
+    assert.equal(ruleVersionMatch({ category, range: "<2 || 8.3.2 - 8.7.1" }, "8.x"), "possible");
+  }
+  for (const category of ["improvement", "good-practice"] as const)
+    assert.equal(ruleVersionMatch({ category, range }, "8.x"), undefined);
+});
+
+test("OSV evidence matches only the exact registry version, even for partial-looking labels", () => {
+  const rule = { id: `osv-${"a".repeat(32)}`, category: "security-high" as const, range: "2.1" };
+  assert.equal(ruleVersionMatch(rule, "2.1"), "match");
+  assert.equal(ruleVersionMatch(rule, "2.1.0"), undefined);
+  assert.equal(ruleVersionMatch(rule, "2.x"), undefined);
+  assert.equal(ruleVersionMatch({ ...rule, range: "2.1.0" }, "2.1"), undefined);
+  assert.equal(ruleVersionMatch({ ...rule, range: "1.2.3.4" }, "1.2.3.4"), "match");
+});
+
+test("security warnings follow app and package evidence without changing stored decisions", () => {
+  const data = structuredClone(sample);
+  const p = data.projects[0];
+  exampleScan(p);
+  const a = p.apps[0];
+  const m = p.repositories?.[0].manifests[0];
+  assert(m);
+  m.dependencies[0].version = "2.4";
+  m.dependencies[0].resolution = "declared";
+  const rule = {
+    id: "notice",
+    category: "security-high" as const,
+    title: "Review library",
+    body: "Check the affected release.",
+    technology: "field-maps",
+    ecosystem: "npm",
+    range: "<2.4.3",
+    requires: "Vercel",
+    updatedAt: p.updatedAt,
+  };
+  data.rules = [rule];
+  const open = () =>
+    snapshotSchema.parse(agentSnapshot(data)).projects[0].suggestions.find((s) => s.id === rule.id);
+  assert.equal(open()?.possible, true);
+  p.ignored.push(`${a.id}/notice`);
+  assert.equal(open(), undefined);
+  p.ignored = [];
+  a.lifecycle = "archived";
+  assert.equal(open(), undefined);
+  a.lifecycle = "active";
+  rule.requires = "Other host";
+  assert.equal(open(), undefined);
+  rule.requires = "Vercel";
+  p.repositories?.[0].manifests.push({
+    ...m,
+    path: "client/package.json",
+    dependencies: [{ ...m.dependencies[0], version: "2.4.1" }],
+  });
+  const certain = open();
+  assert(certain && !certain.possible);
+});
 
 test("the public examples and their AI export match the schemas", () => {
   const data = catalog.parse(sample);

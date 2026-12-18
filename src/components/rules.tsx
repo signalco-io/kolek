@@ -1,12 +1,12 @@
 import { Plus } from "lucide-react";
 import { useState } from "react";
 import {
-  applies,
   duplicateRule,
   isAdvisory,
   type Project,
   type Rule,
   ruleInput,
+  ruleMatch,
   suggestionCategory,
   technologies,
 } from "../lib/catalog";
@@ -22,7 +22,9 @@ export function Rules({ projects, actions }: { projects: Project[]; actions: Act
   const [ecosystem, setEcosystem] = useState("");
   const [range, versions] = useState("*");
   const [requires, host] = useState("");
+  const [category, setCategory] = useState("improvement");
   const filter = {
+    category,
     technology,
     ecosystem: ecosystem || undefined,
     range,
@@ -31,15 +33,21 @@ export function Rules({ projects, actions }: { projects: Project[]; actions: Act
   const valid = ruleInput.safeParse({ ...filter, title: "Preview", body: "Preview" });
   const targets = valid.success
     ? projects.flatMap((p) =>
-        p.apps.filter((a) => applies(valid.data, a, p)).map((a) => `${p.name} / ${a.name}`),
+        p.apps.flatMap((a) => {
+          const match = ruleMatch(valid.data, a, p);
+          return match ? [{ name: `${p.name} / ${a.name}`, match }] : [];
+        }),
       )
     : [];
+  const possible = targets.filter((t) => t.match === "possible");
+  const matches = targets.filter((t) => t.match === "match");
   function close() {
     setPanel(null);
     setError("");
     tech("");
     setEcosystem("");
     versions("*");
+    setCategory("improvement");
     host("");
   }
   async function updateRule(id: string, changes: Partial<Pick<Rule, "category" | "archived">>) {
@@ -61,7 +69,6 @@ export function Rules({ projects, actions }: { projects: Project[]; actions: Act
     const proposal = ruleInput.safeParse({
       ...filter,
       title: form.get("title"),
-      category: form.get("category"),
       body: form.get("body"),
       source: form.get("source") || undefined,
     });
@@ -167,7 +174,11 @@ export function Rules({ projects, actions }: { projects: Project[]; actions: Act
               </label>
               <label>
                 Category
-                <select name="category" defaultValue="improvement">
+                <select
+                  name="category"
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value)}
+                >
                   <CategoryOptions />
                 </select>
               </label>
@@ -264,11 +275,19 @@ export function Rules({ projects, actions }: { projects: Project[]; actions: Act
                   placeholder="Optional release note or evidence"
                 />
               </label>
-              <div className="rule-preview">
+              <div className="rule-preview" aria-live="polite">
                 <strong>
-                  {targets.length} matching {targets.length === 1 ? "app" : "apps"}
+                  {matches.length} matching {matches.length === 1 ? "app" : "apps"}
                 </strong>
-                <small>{targets.join(", ")}</small>
+                {!!matches.length && <small>{matches.map((t) => t.name).join(", ")}</small>}
+                {!!possible.length && (
+                  <>
+                    <strong>
+                      {possible.length} {possible.length === 1 ? "app" : "apps"} may need an update
+                    </strong>
+                    <small>{possible.map((t) => t.name).join(", ")}</small>
+                  </>
+                )}
                 <small>This rule also applies to future matches.</small>
               </div>
               <button type="submit" className="button primary" disabled={busy}>

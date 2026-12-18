@@ -564,6 +564,65 @@ test("read-only previews paginate current targets and never expose closed matche
   assert.equal(paused.category, "improvement");
 });
 
+test("security previews, discovery and decisions distinguish possible version matches", async (t) => {
+  const { store, owner, connect, issue } = fixture();
+  const data = structuredClone(sample);
+  const p = data.projects[0];
+  const [uncertain, affected] = p.apps;
+  for (const [i, version] of ["8.x", "8.4.2", "8.4.3", ""].entries())
+    p.apps[i].stack = [{ name: "Example Runtime", version }];
+  await store.create({ ownerId: owner, id: "catalog", data });
+  const { client, call } = await connect(await issue("write"));
+  t.after(() => client.close());
+  const rule = {
+    title: "Review runtime patch",
+    body: "Check the runtime release.",
+    technology: "Example Runtime",
+    category: "security-high",
+    range: ">=8 <8.4.3",
+  };
+  const preview = await call("preview_suggestion", { rule });
+  assert.equal(preview.total, 2);
+  assert.equal(preview.apps[0].possible, true);
+  assert.equal(preview.apps[1].possible, undefined);
+  const { suggestionId, version } = await call("create_suggestion", {
+    version: preview.version,
+    rule,
+  });
+  const listed = (await call("list_suggestions", { suggestionId })).suggestions[0];
+  assert.equal(listed.appCount, 2);
+  assert.equal(listed.possibleAppCount, 1);
+  const targets = await call("list_apps", { suggestionId });
+  assert.equal(targets.total, 2);
+  assert.equal(targets.apps[0].possible, true);
+  assert.equal(targets.apps[0].matched[0].version, "8.x");
+  assert.equal(targets.apps[0].matched[0].possible, true);
+  assert.equal(targets.apps[1].possible, undefined);
+  assert.equal(
+    (await call("list_apps", { technology: rule.technology, range: rule.range })).total,
+    1,
+  );
+  const app = { projectId: p.id, appId: uncertain.id };
+  assert.equal((await call("get_app", app)).app.suggestions[0].possible, true);
+  assert.equal(
+    (await call("get_project", { projectId: p.id })).project.suggestions[0].possible,
+    true,
+  );
+  const duplicate = await call("preview_suggestion", {
+    rule: { ...rule, category: "improvement" },
+  });
+  assert.equal(duplicate.apps[0].possible, true);
+  await call("ignore_suggestion", { ...app, key: targets.apps[0].key, version });
+  assert.equal((await call("get_app", app)).app.suggestions.length, 0);
+  const remaining = await call("preview_suggestion", { rule });
+  assert.equal(remaining.total, 1);
+  assert.equal(remaining.apps[0].appId, affected.id);
+  assert.equal(
+    (await call("list_suggestions", { suggestionId })).suggestions[0].possibleAppCount,
+    undefined,
+  );
+});
+
 test("filtered discovery, version ranges and scoped reusable suggestions", async (t) => {
   const { store, owner, connect, issue } = fixture();
   const data = structuredClone(sample);

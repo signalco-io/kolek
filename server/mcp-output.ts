@@ -44,6 +44,7 @@ const useCount = { appCount: count, projectCount: count };
 const matched = z.strictObject({
   name: z.string(),
   version: z.string(),
+  possible: suggestion.shape.possible,
   ecosystem: name.optional(),
   repository: repositoryName.optional(),
   path: manifestPath.optional(),
@@ -71,6 +72,7 @@ const rows = {
     links: app.shape.links,
     projectLinks: project.shape.links,
     key: suggestion.shape.key.optional(),
+    possible: suggestion.shape.possible,
     matched: z.array(matched).optional(),
     matchedCount: count.optional(),
   }),
@@ -127,8 +129,13 @@ const rows = {
     versions: z.array(z.strictObject({ version: z.string(), appCount: count })),
   }),
   suggestions: suggestion
-    .omit({ key: true, app: true, appId: true, ignored: true, archived: true })
-    .extend(useCount),
+    .omit({ key: true, app: true, appId: true, ignored: true, archived: true, possible: true })
+    .extend({
+      ...useCount,
+      possibleAppCount: count
+        .optional()
+        .describe("Apps in appCount that need an exact version check."),
+    }),
 };
 export type ListName = keyof typeof rows;
 export function listOutput(key: ListName, live: boolean) {
@@ -180,7 +187,9 @@ export const previewOutput = z.strictObject({
   ...paging,
   existingId: id.optional(),
   truncated: z.boolean(),
-  apps: z.array(z.strictObject({ ...owner, appId: id, app: name })),
+  apps: z.array(
+    z.strictObject({ ...owner, appId: id, app: name, possible: suggestion.shape.possible }),
+  ),
 });
 
 const saved = z.strictObject({ version, updatedAt: timestamp });
