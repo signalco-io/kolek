@@ -5,7 +5,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { authenticate, manage } from "../server/agents.ts";
 import { mcp } from "../server/mcp.ts";
 import { digest, random } from "../server/store.ts";
-import { suggestions } from "../src/lib/catalog.ts";
+import { agentSnapshot, catalog, securityReport, suggestions } from "../src/lib/catalog.ts";
 import { sample } from "../src/lib/sample.ts";
 import { memory } from "./memory.ts";
 
@@ -352,7 +352,6 @@ test("only current open suggestions can be completed and require evidence", asyn
     },
   ]);
   assert.deepEqual(saved.ignored, [ignored.key]);
-  const { agentSnapshot, catalog } = await import("../src/lib/catalog.ts");
   const copy = catalog.parse(stored.data);
   copy.projects[0].apps[0].stack = [];
   assert.equal(suggestions(copy.projects[0])[0].completed?.summary, args.summary);
@@ -791,6 +790,110 @@ test("service evidence is scoped to the right apps and discoverable", async (t) 
   assert.equal(project.services[0].updatedAt, updated.updatedAt);
   assert.equal((await read.call("list_services", { appId: p.apps[0].id })).total, 0);
   assert.equal((await read.call("list_projects", { service: service.name })).total, 1);
+});
+
+test("MCP scans check OSV and KEV, preserve per-app decisions and retire patched matches", async (t) => {
+  const { connect, issue, store, owner } = fixture();
+  const data = structuredClone(sample);
+  const [project] = data.projects;
+  data.projects = [project];
+  data.securitySources = { osv: true, kev: true };
+  project.apps = project.apps.slice(1);
+  const projectId = project.id;
+  const appIds = project.apps.map((app) => app.id);
+  const initial = await store.create({ id: "catalog", ownerId: owner, data });
+  const { client, call } = await connect(await issue("write"));
+  t.after(() => client.close());
+
+  const name = "example-maps";
+  const cveID = "CVE-2099-12345";
+  const ref = { id: "GHSA-example", modified: "2026-03-01T00:00:00Z" };
+  const queries: unknown[] = [];
+  const send: typeof fetch = async (url, init) => {
+    if (url === "https://api.osv.dev/v1/querybatch") {
+      const body = JSON.parse(String(init?.body));
+      queries.push(body.queries);
+      return Response.json({
+        results: [body.queries[0].version === "1.0.0" ? { vulns: [ref] } : {}],
+      });
+    }
+    if (url === `https://api.osv.dev/v1/vulns/${ref.id}`)
+      return Response.json({ ...ref, aliases: [cveID], database_specific: { severity: "low" } });
+    assert.equal(
+      url,
+      "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json",
+    );
+    return Response.json({ count: 1, vulnerabilities: [{ cveID }] });
+  };
+  t.mock.method(globalThis, "fetch", send);
+  const scan = (version: string, revision: string, installed: string) =>
+    call("record_scan", {
+      version,
+      projectId,
+      repository: { fullName: "example/garden", defaultBranch: "main", visibility: "private" },
+      scan: { revision: revision.repeat(40), coverage: "source", summary: "Reviewed manifests" },
+      manifests: [
+        {
+          path: "package.json",
+          lockfile: "pnpm-lock.yaml",
+          ecosystem: "npm",
+          appIds,
+          dependencies: [{ name, version: installed, scope: "runtime", resolution: "locked" }],
+        },
+      ],
+    });
+  const query = (version: string) => [{ package: { ecosystem: "npm", name }, version }];
+  const scanned = await scan(initial._etag, "a", "1.0.0");
+  assert.deepEqual(queries, [query("1.0.0")]);
+  const [match] = (await call("list_suggestions", { category: "security-high" })).suggestions;
+  assert.equal(match.appCount, 3);
+  assert.match(match.body, /CISA KEV/);
+  assert(match.title.includes(cveID));
+  const byId = { suggestionId: match.id };
+  const [first, second, third] = (await call("list_apps", byId)).apps;
+  const read = async (appId: string) =>
+    (await call("get_app", { projectId, appId })).app.suggestions;
+  assert.equal((await read(first.id))[0].key, first.key);
+  const ignored = await call("ignore_suggestion", {
+    projectId,
+    version: scanned.version,
+    appId: first.id,
+    key: first.key,
+  });
+  const done = await call("complete_suggestion", {
+    projectId,
+    version: ignored.version,
+    appId: second.id,
+    key: second.key,
+    summary: "Verified mitigation",
+    verification: "Ran app tests",
+  });
+  assert.equal(queries.length, 1);
+  const rescanned = await scan(done.version, "b", "1.0.0");
+  assert.deepEqual(await read(first.id), []);
+  assert.deepEqual(await read(second.id), []);
+  assert.equal((await call("list_suggestions", byId)).suggestions[0].appCount, 1);
+  const open = await read(third.id);
+  assert.equal(open[0].key, third.key);
+  assert.deepEqual((await call("get_project", { projectId })).project.suggestions, open);
+
+  const stored = (await store.read(owner, "catalog"))?.data;
+  assert(!JSON.stringify(stored).includes(cveID));
+  const saved = catalog.parse(stored);
+  assert.equal(saved.rules, undefined);
+  assert.deepEqual(saved.projects[0].ignored, [first.key]);
+  assert.equal(saved.projects[0].completed?.[0].key, second.key);
+  const report = securityReport.parse((await store.read(owner, "advisories"))?.report);
+  assert.deepEqual(agentSnapshot(saved, report).projects[0].suggestions, open);
+  saved.securitySources = { osv: false, kev: true };
+  assert.deepEqual(agentSnapshot(saved, report).projects[0].suggestions, []);
+
+  await scan(rescanned.version, "c", "1.0.1");
+  assert.deepEqual(queries, [query("1.0.0"), query("1.0.0"), query("1.0.1")]);
+  assert.equal((await call("list_suggestions", byId)).total, 0);
+  assert.deepEqual(await read(third.id), []);
+  const patched = catalog.parse((await store.read(owner, "catalog"))?.data);
+  assert.deepEqual(agentSnapshot(patched, report).projects[0].suggestions, []);
 });
 
 test("revision scans retain direct dependency evidence, associations and prior review decisions", async (t) => {

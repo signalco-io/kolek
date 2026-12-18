@@ -17,6 +17,12 @@ Kolek keeps a project's apps, stack, infrastructure notes and decisions together
 - Connect an agent to [live MCP](docs/mcp.md) with read-only or edit access. Choose **Add or update with AI** to copy a prompt for the [Kolek skills](docs/mcp.md#agent-skills), select a saved prompt or add your own instructions. Agents can refresh a repository, prepare artwork and verify improvements without putting source code in the workspace.
 - The appearance follows your system by default. Choose light or dark for a browser-specific override.
 
+### Automatic security checks
+
+Open **Workspace settings → Security sources**. Exclude private registry names or scopes such as `@studio/*` before enabling **OSV**. Kolek sends eligible package names, ecosystems and exact versions to OSV after inventory updates and daily. **CISA KEV** highlights matches with known exploitation. Review the [coverage and data sent](docs/hosting.md#package-advisories) before opting in.
+
+Find results under **Suggestions**. Open the advisory to check applicability and available fixes. Ignore and restore individual app matches as usual. Updating the inventory to a fixed version removes the matching suggestion.
+
 ### Query from a terminal
 
 After installing dependencies, run `node scripts/kolek.ts --authorize list_projects` to review access in your browser and run one read-only query. See the [CLI and OAuth guide](docs/mcp.md#discovery-and-local-oauth), [OpenAPI document](https://kolek-seven.vercel.app/openapi.json) and [MCP manifest](https://kolek-seven.vercel.app/.well-known/mcp.json). Keep results private.
@@ -70,6 +76,6 @@ pnpm test:e2e
 
 ## Scope
 
-Inventory discovery runs on demand. An external agent can [check for stale scans](docs/mcp.md#refresh-a-repository), investigate a published advisory or optimization and propose a reusable rule. Kolek evaluates saved rules when the inventory is read. It runs no crawler, background worker or live advisory feed. See the [architecture notes](docs/hosting.md) for the intended boundaries.
+Inventory discovery runs on demand. An external agent can [check for stale scans](docs/mcp.md#refresh-a-repository), investigate a published advisory or optimization and propose a reusable rule. Kolek evaluates saved rules and optional package findings against recorded inventory. Advisory checks require no AI, repository access or package installation.
 
 Released under [AGPL-3.0-only](LICENSE).

@@ -3,12 +3,15 @@ import { gunzipSync, gzipSync } from "node:zlib";
 import { type Container, CosmosClient } from "@azure/cosmos";
 import { ClientAssertionCredential } from "@azure/identity";
 import { BlobServiceClient, type ContainerClient } from "@azure/storage-blob";
+import { waitUntil } from "@vercel/functions";
 import { getVercelOidcToken } from "@vercel/oidc";
 import { type Catalog, catalog } from "../src/lib/catalog.ts";
 
 export type RecordData = { id: string; ownerId: string; ttl?: number; [key: string]: unknown };
 export type Document = RecordData & { _etag: string };
 export type Store = {
+  defer?: (task: Promise<unknown>) => void;
+  securityOwners?: () => AsyncIterable<string>;
   read: (owner: string, id: string) => Promise<Document | undefined>;
   create: (record: RecordData) => Promise<Document>;
   replace: (record: RecordData, etag: string) => Promise<Document>;
@@ -64,6 +67,15 @@ export function azureStore(records: Container, backups: ContainerClient): Store 
     return backups.getBlockBlobClient(`workspaces/${owner}/backup.json`);
   }
   return {
+    async *securityOwners() {
+      // The opt-in flag sits outside the compressed catalog. This one daily query
+      // scans excluded paths and projects only the workspace partition keys.
+      const pages = records.items.query<string>(
+        "SELECT VALUE c.ownerId FROM c WHERE c.id = 'catalog' AND c.securityEnabled = true",
+        { enableScanInQuery: true, maxItemCount: 100 },
+      );
+      for await (const { resources } of pages.getAsyncIterator()) yield* resources;
+    },
     async read(owner, id) {
       try {
         const item = (await records.item(id, owner).read<Document>()).resource;
@@ -147,5 +159,6 @@ export function productionStore() {
     credential,
   ).getContainerClient(required("AZURE_BLOB_CONTAINER"));
   store = azureStore(records, backups);
+  store.defer = waitUntil;
   return store;
 }

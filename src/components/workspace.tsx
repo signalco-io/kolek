@@ -6,6 +6,7 @@ import { CloudWorkspace } from "./cloud";
 import { Dialog } from "./dialog";
 import { visit } from "./navigation";
 import { Passkeys } from "./passkeys";
+import { SecuritySources } from "./security-sources";
 
 export const defaultWorkspaceName = "My workspace";
 
@@ -65,9 +66,9 @@ function WorkspaceName({
   );
 }
 
-function download(data: Catalog, backup = false) {
+function download({ data, security }: Remote, backup = false) {
   const file = new Blob(
-    [JSON.stringify(backup ? data : agentSnapshot(data), null, backup ? 0 : 2)],
+    [JSON.stringify(backup ? data : agentSnapshot(data, security), null, backup ? 0 : 2)],
     {
       type: "application/json",
     },
@@ -96,6 +97,12 @@ export function Workspace({
   const name = data.workspaceName ?? defaultWorkspaceName;
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
+    if (location.hash === "#security-sources") {
+      const section = document.getElementById("security-sources");
+      section?.focus({ preventScroll: true });
+      section?.scrollIntoView();
+      return;
+    }
     heading.current?.focus({ preventScroll: true });
   }, []);
   const [pending, setPending] = useState<{ target: string; value: Catalog } | null>(null);
@@ -144,6 +151,7 @@ export function Workspace({
         />
       </section>
       {remote.sessionId && <Passkeys request={request} />}
+      <SecuritySources remote={remote} save={save} saving={saving} />
       <section>
         <h2>AI context</h2>
         <p>
@@ -151,7 +159,7 @@ export function Workspace({
           an agent.
         </p>
         <div className="inline">
-          <button type="button" className="button" onClick={() => download(data)}>
+          <button type="button" className="button" onClick={() => download(remote)}>
             <Download />
             Export context
           </button>
@@ -171,7 +179,7 @@ export function Workspace({
           Only restore files you trust.
         </p>
         <div className="inline">
-          <button type="button" className="button" onClick={() => download(data, true)}>
+          <button type="button" className="button" onClick={() => download(remote, true)}>
             <Download />
             Back up
           </button>
@@ -203,6 +211,10 @@ export function Workspace({
           {pending.value.workspaceName && pending.value.workspaceName !== name && (
             <p>The workspace name will change to {pending.value.workspaceName}.</p>
           )}
+          <p>
+            Your current security sources and exclusions will stay in place.
+            {data.securitySources?.osv && " OSV will check the restored packages."}
+          </p>
           {error && <p role="alert">{error}</p>}
           <div className="actions">
             <button type="button" className="button" onClick={close} disabled={saving}>
@@ -218,6 +230,7 @@ export function Workspace({
                   await save({
                     ...pending.value,
                     workspaceName: pending.value.workspaceName ?? data.workspaceName,
+                    securitySources: data.securitySources,
                   });
                   if (location.href === previous) visit("/", true);
                 } catch (e) {

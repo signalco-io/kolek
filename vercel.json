@@ -7,7 +7,20 @@
   "regions": [
     "dub1"
   ],
+  "schedules": {
+    "daily-advisories": {
+      "schedule": "0 3 * * *",
+      "timezone": "UTC",
+      "function": "api/advisories"
+    }
+  },
   "functions": {
+    "api/advisories.ts": {
+      "experimentalTriggers": [
+        { "type": "schedule/v1beta" }
+      ],
+      "maxDuration": 300
+    },
     "api/mcp.ts": {
       "maxDuration": 30
     },

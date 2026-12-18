@@ -45,11 +45,13 @@ import { defaultWorkspaceName, Workspace } from "../components/workspace";
 import {
   type Catalog,
   catalog,
+  evaluationRules,
   groupNames,
   inventoryVersion,
   isOpen,
   type Project,
   projectMatches,
+  securityReport,
   suggestionCounts,
   suggestions,
 } from "../lib/catalog";
@@ -256,8 +258,9 @@ function Dashboard({
   const [drawer, setDrawer] = useState(false);
   const [problem, setProblem] = useState("");
   const pinned = data.projects.filter((p) => p.pinned);
+  const rules = evaluationRules(data, remote.security);
   const counts = suggestionCounts(
-    data.projects.flatMap((p) => suggestions(p, data.rules)).filter(isOpen),
+    data.projects.flatMap((p) => suggestions(p, rules)).filter(isOpen),
     "id",
   );
   const count = counts.reduce((total, item) => total + item.count, 0);
@@ -267,24 +270,39 @@ function Dashboard({
   // Refresh after switching back from an agent or another tab. Never refresh
   // under an editor or apply a response that raced a newer write.
   useEffect(() => {
-    if (preview || saving || modal || section === "Settings") return;
+    if (preview || saving || modal) return;
     let active = true;
+    let timer: ReturnType<typeof setTimeout>;
     async function refresh() {
+      clearTimeout(timer);
       try {
         const latest = await readWorkspace(send);
-        if (active && !writing.current && latest.version !== remote.version) setRemote(latest);
+        if (!active || writing.current) return;
+        if (latest.version !== remote.version) {
+          if (section !== "Settings") setRemote(latest);
+          return;
+        }
+        // A daily check has its own record and does not change the workspace ETag.
+        if (
+          latest.security?.attemptedAt !== remote.security?.attemptedAt ||
+          latest.security?.pending !== remote.security?.pending
+        )
+          setRemote(latest);
+        if (latest.security?.pending) timer = setTimeout(refresh, 4000);
       } catch {
         if (active) setProblem("Unable to refresh your workspace. Reload to try again.");
       }
     }
+    if (remote.security?.pending) timer = setTimeout(refresh, 2500);
     window.addEventListener("focus", refresh);
     window.addEventListener("pageshow", refresh);
     return () => {
       active = false;
+      clearTimeout(timer);
       window.removeEventListener("focus", refresh);
       window.removeEventListener("pageshow", refresh);
     };
-  }, [modal, preview, saving, send, remote.version, section]);
+  }, [modal, preview, saving, send, remote.version, remote.security, section]);
   useEffect(() => {
     function back() {
       setModal(null);
@@ -336,6 +354,7 @@ function Dashboard({
         ...remote,
         version: result.version,
         updatedAt: result.updatedAt,
+        security: securityReport.optional().parse(result.security),
         data: checked.data,
       });
       setProblem("");
@@ -361,7 +380,8 @@ function Dashboard({
     if (!p) visit("/", true);
   }
   const actions: Actions = {
-    rules: data.rules,
+    rules,
+    security: remote.security,
     saveRules: (rules) => persist({ ...data, rules }),
     edit: setModal,
     update: async (p) => {
@@ -564,7 +584,7 @@ function Dashboard({
               editGroup={(name) => setModal({ kind: "group", name })}
             />
           ) : section === "Apps" ? (
-            <Apps projects={data.projects} rules={data.rules} />
+            <Apps projects={data.projects} rules={rules} />
           ) : section === "Repositories" ? (
             <Repositories projects={data.projects} />
           ) : section === "Knowledge" ? (

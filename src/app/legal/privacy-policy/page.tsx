@@ -47,6 +47,16 @@ export default function Privacy() {
         client or AI provider may keep information it already received under its own terms.
         Downloaded files are unencrypted and remain under your control.
       </p>
+      <h2>Optional package checks</h2>
+      <p>
+        If you enable OSV in Workspace settings, our server sends package ecosystems, registry names
+        and exact versions to <a href="https://osv.dev/">OSV.dev</a> after inventory updates and
+        daily. This can include private package names. Exclude those names or scopes before enabling
+        checks. Repository details, workspace identifiers and notes stay out of requests. With CISA
+        KEV enabled, our server compares findings against a downloaded catalog without sending
+        package data to CISA. You can turn either source off. We replace the saved report on refresh
+        and remove it when you turn off OSV.
+      </p>
       <h2>Feedback and email</h2>
       <p>
         The app and brand guide load a review tool from{" "}

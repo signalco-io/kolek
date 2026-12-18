@@ -1,8 +1,9 @@
-import { type Catalog, catalog } from "./catalog";
+import { type Catalog, catalog, type SecurityReport, securityReport } from "./catalog";
 
 export type Enrollment = "invite" | "open" | "closed";
 export type Remote = {
   data: Catalog;
+  security?: SecurityReport;
   version: string | null;
   sessionId: string;
   expires: number;
@@ -43,6 +44,7 @@ export async function readWorkspace(send: RequestCloud): Promise<Remote> {
   const remote = await send({ op: "read" });
   return {
     ...remote,
+    security: securityReport.optional().parse(remote.security),
     data: catalog.parse(remote.data ?? { version: 1, sample: false, projects: [] }),
   };
 }

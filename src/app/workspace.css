@@ -933,9 +933,12 @@ input[hidden] {
 .settings form .button:disabled {
   cursor: default;
 }
-.cloud fieldset {
+.settings fieldset {
   display: grid;
   gap: 12px;
+}
+.settings label.inline + small {
+  margin: 4px 0 0 24px;
 }
 .cloud small:empty {
   display: none;
@@ -951,7 +954,7 @@ input[hidden] {
   border-top: 1px solid var(--line);
   padding-top: 12px;
 }
-.agent-access input[type="checkbox"] {
+.settings input[type="checkbox"] {
   width: 16px;
   height: 16px;
   margin: 0;
@@ -1453,6 +1456,23 @@ button:disabled {
 .suggestion-filters {
   flex-wrap: wrap;
 }
+.security-status {
+  margin-bottom: 14px;
+}
+.security-status a,
+.rule-head small a {
+  color: var(--hint);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.rule-head small svg {
+  width: 14px;
+  height: 14px;
+  vertical-align: middle;
+}
+#security-sources {
+  scroll-margin-top: 85px;
+}
 .rule-head strong {
   font-size: 16px;
   letter-spacing: -0.02em;
@@ -1890,10 +1910,6 @@ button:disabled {
   }
 }
 
-.passkeys fieldset {
-  display: grid;
-  gap: 12px;
-}
 .passkey-row {
   border-bottom: 1px solid var(--line);
   padding-block: 4px 12px;

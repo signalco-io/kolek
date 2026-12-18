@@ -9,6 +9,7 @@ import {
   lifecycle,
   manifestPath,
   manifestsFor,
+  matchesRuleVersion,
   name,
   observations,
   packageName,
@@ -113,7 +114,7 @@ type TargetRule = Snapshot["projects"][number]["suggestions"][number];
 // manifests install different versions of the same library for one app.
 function matchingEvidence(p: Snapshot["projects"][number], a: Target, r: TargetRule, f: Filter) {
   const versions = (v: string) =>
-    versionMatches(v, r.range) && (!f.range || versionMatches(v, f.range));
+    matchesRuleVersion(r, v) && (!f.range || versionMatches(v, f.range));
   if (!r.ecosystem)
     return a.stack
       .filter((t) => sameTech(t.name, r.technology) && versions(t.version))
