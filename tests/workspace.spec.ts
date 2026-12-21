@@ -751,3 +751,45 @@ test("repository evidence review is read-only and version filters survive browse
   await expect(evidence).toHaveValue("unknown");
   expect(await page.locator("body").evaluate((el) => el.scrollWidth <= innerWidth)).toBe(true);
 });
+
+test("workspace rename announces a failed save and clears it after keyboard retry", async ({
+  page,
+}) => {
+  const held = Promise.withResolvers<void>();
+  const writes: string[] = [];
+  await page.route("**/api/cloud/", async (route) => {
+    const cmd = route.request().postDataJSON();
+    if (cmd.op === "write") {
+      writes.push(cmd.data.workspaceName);
+      if (writes.length === 1) {
+        await held.promise;
+        return route.fulfill({ status: 503, json: { error: "Could not save this name." } });
+      }
+    }
+    await route.fallback();
+  });
+  await account(page).click();
+  const input = page.getByLabel("Workspace name");
+  const form = page.locator("form").filter({ has: input });
+  await input.fill("  Cloudberry  ");
+  await input.press("Enter");
+  await expect.poll(() => writes.length).toBe(1);
+  await expect(input).toBeDisabled();
+  await expect(form.locator("button[type=submit]")).toBeDisabled();
+  await page.keyboard.press("Enter");
+  await expect.soft(form.getByRole("status")).toContainText(/Saving/, { timeout: 1500 });
+  held.resolve();
+  const alert = form.getByRole("alert");
+  await expect(alert).toHaveText("Could not save this name.");
+  await expect(input).toHaveValue("  Cloudberry  ");
+  expect(writes).toEqual(["Cloudberry"]);
+  const describedBy = await input.getAttribute("aria-describedby");
+  expect.soft(describedBy).toBeTruthy();
+  expect.soft(describedBy).toEqual(await alert.getAttribute("id"));
+  await expect.soft(button(page, "Try again")).toBeEnabled({ timeout: 1500 });
+  await input.press("Enter");
+  await expect(form.getByRole("status")).toHaveText("Workspace name saved.");
+  await expect(input).toHaveValue("Cloudberry");
+  expect(writes).toEqual(["Cloudberry", "Cloudberry"]);
+  await expect(alert).toHaveCount(0, { timeout: 1500 });
+});

@@ -1,5 +1,5 @@
 import { ArrowUpRight, Download, Upload } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { agentSnapshot, type Catalog, catalog } from "../lib/catalog";
 import type { Remote, RequestCloud } from "../lib/session";
 import { CloudWorkspace } from "./cloud";
@@ -21,18 +21,22 @@ function WorkspaceName({
 }) {
   const [draft, setDraft] = useState<string>();
   const [error, setError] = useState("");
-  const [saved, setSaved] = useState(false);
+  const errorId = useId();
+  const [status, setStatus] = useState("");
   const next = draft?.trim();
   return (
     <form
       onSubmit={async (event) => {
         event.preventDefault();
         if (saving || !next || next === name) return;
+        setError("");
+        setStatus("Saving…");
         try {
           await save(next);
           setDraft(undefined);
-          setSaved(true);
+          setStatus("Workspace name saved.");
         } catch (e) {
+          setStatus("");
           setError(e instanceof Error ? e.message : "Could not rename the workspace.");
         }
       }}
@@ -45,10 +49,11 @@ function WorkspaceName({
             maxLength={72}
             value={draft ?? name}
             disabled={saving}
+            aria-describedby={error ? errorId : undefined}
             onChange={(event) => {
               setDraft(event.target.value);
               setError("");
-              setSaved(false);
+              setStatus("");
             }}
           />
         </label>
@@ -57,11 +62,15 @@ function WorkspaceName({
           type="submit"
           disabled={saving || !next || next === name}
         >
-          Save name
+          {error ? "Try again" : "Save name"}
         </button>
       </div>
-      {error && <p role="alert">{error}</p>}
-      {saved && <small role="status">Workspace name saved.</small>}
+      {error && (
+        <p id={errorId} role="alert">
+          {error}
+        </p>
+      )}
+      {status && <small role="status">{status}</small>}
     </form>
   );
 }
