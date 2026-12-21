@@ -231,6 +231,7 @@ export function Workspace({
                     ...pending.value,
                     workspaceName: pending.value.workspaceName ?? data.workspaceName,
                     securitySources: data.securitySources,
+                    prReviews: undefined,
                   });
                   if (location.href === previous) visit("/", true);
                 } catch (e) {

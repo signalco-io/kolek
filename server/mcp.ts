@@ -45,7 +45,9 @@ import {
   getProjectOutput,
   previewOutput,
   reply,
+  reviewOutput,
 } from "./mcp-output.ts";
+import { readPrReview, reportFields, reviewId, submitPrReview } from "./pr-reviews.ts";
 import { recordScan, scanFields } from "./scans.ts";
 import { readSecurity, saveCatalog } from "./security.ts";
 import { Problem, type Store } from "./store.ts";
@@ -278,6 +280,20 @@ export function tools(store: Store, owner: string, write: boolean) {
         };
       }),
   );
+  server.registerTool(
+    "get_pr_review",
+    {
+      description: `Read one requested merged PR review. Only the selected apps, stacks, source roots and pinned revisions are included. Check the merge, diff and tests using authorized repository access. ${notes}`,
+      annotations: readonly,
+      inputSchema: z.strictObject({ reviewId }),
+      outputSchema: reviewOutput,
+    },
+    async ({ reviewId }) =>
+      safely(async () => {
+        const { data, version } = await read(false);
+        return { version, ...readPrReview(data, reviewId) };
+      }),
+  );
   if (!write) return server;
   function change<S extends z.ZodRawShape & { version: typeof version }>(
     key: keyof typeof changeOutputs,
@@ -290,6 +306,7 @@ export function tools(store: Store, owner: string, write: boolean) {
       security?: SecurityReport,
     ) =>
       | { projectId: string; appId?: string; entryId?: string }
+      | ReturnType<typeof submitPrReview>
       | { suggestionId: string }
       | { projectId: string; serviceId: string },
   ) {
@@ -382,6 +399,12 @@ export function tools(store: Store, owner: string, write: boolean) {
       if (changes.url === null) delete service.url;
       return { projectId, serviceId };
     },
+  );
+  change(
+    "submit_pr_review",
+    "Finish a requested review once, after verifying the merged PR, tests and target code. Submit only supported gaps at approved app revisions, or [] if none apply. Cite paths, stable symbols, observed evidence and exceptions. No code, diffs or sensitive details. Reuses open matches and preserves closed decisions. Does not create a stack rule or modify repositories.",
+    { version, ...reportFields },
+    (data, input, now) => submitPrReview(data, input, now),
   );
   change(
     "create_suggestion",

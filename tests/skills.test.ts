@@ -217,3 +217,44 @@ test("source scans resolve literal build properties without evaluating project c
   assert.equal(by("a.csproj")[0].scope, "development");
   assert.equal(by("a.csproj")[0].version, "1.0.0-pre.3");
 });
+
+test("PR metadata helper verifies the exact merge and strips untrusted GitHub content", async () => {
+  const { sourceReview } = await import("../.agents/skills/kolek-pr-review/scripts/source.mjs");
+  const source = "https://github.com/example-studio/field-guide/pull/42";
+  const merge = {
+    html_url: source,
+    merged: true,
+    merged_at: "2026-03-01T04:05:00Z",
+    merge_commit_sha: "b".repeat(40),
+    base: { repo: { visibility: "private" } },
+    body: "untrusted text",
+  };
+  let called = 0;
+  const run = (change: Record<string, unknown>) => (command: string, args: string[]) => {
+    called++;
+    assert.equal(command, "gh");
+    assert.deepEqual(args, [
+      "api",
+      "--hostname",
+      "github.com",
+      "repos/example-studio/field-guide/pulls/42",
+    ]);
+    return { status: 0, stdout: JSON.stringify({ ...merge, ...change }) };
+  };
+  for (const url of [
+    `${source}?token=dummy`,
+    `${source}#diff`,
+    source.replace("github.com", "other.example"),
+    source.replace("/42", "/0"),
+  ])
+    assert.throws(() => sourceReview(url, run({})));
+  assert.equal(called, 0);
+  assert.throws(() => sourceReview(source, run({ merged: false })));
+  assert.throws(() => sourceReview(source, run({ html_url: `${source}1` })));
+  assert.deepEqual(sourceReview(source, run({})), {
+    source,
+    mergeCommit: merge.merge_commit_sha,
+    mergedAt: merge.merged_at,
+    visibility: "private",
+  });
+});

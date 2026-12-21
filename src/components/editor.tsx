@@ -110,6 +110,7 @@ export function Editor({
                   : s,
               )
             : p.services,
+          prFindings: p.prFindings?.filter((f) => f.appId !== item?.id),
           completed: p.completed?.filter((c) => !c.key.startsWith(`${item?.id}/`)),
           ignored: p.ignored.filter((k) => !k.startsWith(`${item?.id}/`)),
         });

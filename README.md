@@ -18,6 +18,12 @@ Kolek keeps a project's apps, stack, infrastructure notes and decisions together
 - Connect an agent to [live MCP](docs/mcp.md) with read-only or edit access. Choose **Add or update with AI** to copy a prompt for the [Kolek skills](docs/mcp.md#agent-skills), select a saved prompt or add your own instructions. Agents can refresh a repository, prepare artwork and verify improvements without putting source code in the workspace.
 - The appearance follows your system by default. Choose light or dark for a browser-specific override.
 
+### Learn from a merged PR
+
+In **Suggestions → Learn from a PR**, enter a GitHub pull request and choose which apps to check. Select **Create review**, then give the prompt to your agent. The [PR review workflow](docs/mcp.md#learn-from-a-merged-pr) compares the change and its tests with each selected app’s code. It runs only when requested.
+
+Review the source PR, exact file and line, evidence and exceptions. Choose **Prepare fix** for a separate coding prompt, **Defer** to revisit later or **Dismiss** to reject a finding. Restore either decision under **Ignored**. Only share details that belong in this workspace.
+
 ### Automatic security checks
 
 Open **Workspace settings → Security sources**. Exclude private registry names or scopes such as `@studio/*` before enabling **OSV**. Kolek sends eligible package names, ecosystems and exact versions to OSV after inventory updates and daily. **CISA KEV** highlights matches with known exploitation. Review the [coverage and data sent](docs/hosting.md#package-advisories) before opting in.

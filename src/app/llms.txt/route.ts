@@ -34,6 +34,7 @@ Use Streamable HTTP POST at ${site}api/mcp/ with a bearer credential from Accoun
 
 - [Inventory](${repo}/blob/main/.agents/skills/kolek-inventory/SKILL.md): Review source and record verified changes.
 - [Artwork](${repo}/blob/main/.agents/skills/kolek-artwork/SKILL.md): Prepare first-party icons and approved screenshots.
+- [PR review](${repo}/blob/main/.agents/skills/kolek-pr-review/SKILL.md) compares merged behavior and tests with explicitly selected app revisions.
 - [Suggestions](${repo}/blob/main/.agents/skills/kolek-suggestions/SKILL.md): Preview rules, verify applicability and record completion.
 `,
     { headers: { "Content-Type": "text/plain; charset=utf-8" } },

@@ -5,7 +5,9 @@ import {
   id,
   manifestPath,
   name,
+  pullRequestUrl,
   repositoryName,
+  reviewTarget,
   serviceInput,
   snapshotSchema,
   suggestionCategory,
@@ -181,6 +183,17 @@ export const snapshotAppOutput = z.strictObject({
   projectId: id,
   app: appDetail,
 });
+export const reviewOutput = z.strictObject({
+  version,
+  source: pullRequestUrl,
+  targets: z.array(
+    reviewTarget.extend({
+      project: name,
+      app: name,
+      stack: z.array(tool.pick({ name: true, version: true })),
+    }),
+  ),
+});
 export const previewOutput = z.strictObject({
   version,
   category: suggestionCategory,
@@ -208,6 +221,9 @@ export const changeOutputs = {
   }),
   add_service: savedService,
   update_service: savedService,
+  submit_pr_review: saved.extend({
+    saved: z.array(z.strictObject({ projectId: id, appId: id, key: suggestionKey })),
+  }),
   create_suggestion: saved.extend({ suggestionId: id }),
   set_app_favicon: savedApp,
   create_project: savedProject,

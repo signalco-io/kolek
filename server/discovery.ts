@@ -183,6 +183,7 @@ function select(snapshot: Snapshot, f: Filter, target: "project" | "app" = "app"
           if (f.suggestionId && !match) return [];
           const subject =
             match &&
+            !match.review &&
             (!f.packageName || f.packageName === match.technology) &&
             (!f.technology || sameTech(f.technology, match.technology)) &&
             (!f.ecosystem || sameTech(f.ecosystem, match.ecosystem ?? ""));
@@ -635,6 +636,7 @@ export function registerDiscovery(
                 (!f.ecosystem || (r.ecosystem && sameTech(f.ecosystem, r.ecosystem))),
             )
             .flatMap((r) => {
+              if (r.review) return f.range ? [] : [{ p, r, possible: false }];
               const evidence = matchingEvidence(p, a, r, f);
               return evidence.length ? [{ p, r, possible: evidence.every((e) => e.possible) }] : [];
             }),
@@ -664,6 +666,7 @@ export function registerDiscovery(
             ecosystem,
             requires,
             source,
+            review: used[0].r.review,
             updatedAt,
             appCount: used.length,
             possibleAppCount: used.filter((x) => x.possible).length || undefined,

@@ -38,9 +38,9 @@ The CLI asks for read access, prints JSON to stdout and keeps the token in memor
 
 On connection, Kolek sends instructions for the current access level. Every tool publishes an output schema and returns the same successful result as structured content and JSON text.
 
-Read `kolek://guide/start` for the workflow and `kolek://guide/skills` for the official inventory, artwork and suggestion skills. Clients with prompt support can request `plan_scan` with an optional `projectId` or `review_suggestion` with a `suggestionId`. Edit access also offers `update_inventory` with an optional `projectId`. These prompts contain fixed guidance. They do not execute scripts or copy private notes into instructions.
+Read `kolek://guide/start` for the workflow and `kolek://guide/skills` for the official inventory, artwork, PR review and suggestion skills. Clients with prompt support can request `plan_scan` with an optional `projectId` or `review_suggestion` with a `suggestionId`. Edit access also offers `update_inventory` with an optional `projectId`. These prompts contain fixed guidance. They do not execute scripts or copy private notes into instructions.
 
-Live clients have eleven read-only tools and fifteen additional tools with edit access. Snapshots expose the ten inventory reads. Previewing a rule requires a live connection because private decisions are omitted from snapshots. For a large workspace start with a compact list. All list calls accept `offset` and `limit` (default 50, maximum 100). Follow `nextOffset` until it is null. A live call also returns the current workspace `version`. Restart a paged read if that version changes. Use IDs from a fresh read instead of matching a display name alone.
+Live clients have twelve read-only tools and sixteen additional tools with edit access. Snapshots expose the ten inventory reads. Previewing a rule requires a live connection because private decisions are omitted from snapshots. For a large workspace start with a compact list. All list calls accept `offset` and `limit` (default 50, maximum 100). Follow `nextOffset` until it is null. A live call also returns the current workspace `version`. Restart a paged read if that version changes. Use IDs from a fresh read instead of matching a display name alone.
 
 | Tool | Example arguments | Result |
 | --- | --- | --- |
@@ -54,6 +54,7 @@ Live clients have eleven read-only tools and fifteen additional tools with edit 
 | `list_suggestions` | `{"category":"security-high"}` | Open rules by category, their targets and app and project counts |
 | `get_project` | `{"projectId":"forest"}` | Project, services, apps, entries, open suggestions, scans and manifest summaries. Add `includePackages:true` for every declaration. |
 | `get_app` | `{"projectId":"forest","appId":"forest-app-0"}` | One app with its stack, findings, links, services, notes, source and manifest summaries |
+| `get_pr_review` | `{"reviewId":"<request UUID>"}` | Live only. Read one pending PR review and its selected source roots. |
 | `preview_suggestion` | `{"rule":{"title":"Review runtime","body":"Verify the production runtime before upgrading.","technology":"Node.js","range":"22.x","requires":"Vercel"}}` | Live only. Pages through open matches without saving, with a default and maximum of 100 apps per page. Follow `nextOffset` until null. Reuse `existingId` when present. |
 
 Use `query` to match part of a name in `list_projects` or `list_apps`, ignoring case. Use `hostname` for an exact match without a scheme, port or path. For example, `{"hostname":"app.example.com","includeLinks":true}` finds projects with a matching project or app link. The app list checks only app links. Confirm the returned ID before acting.
@@ -77,6 +78,7 @@ Edit access adds the following tools. Every mutation requires the exact opaque `
 | `add_service`, `update_service` | Record a provider, its role, linked apps and safe access instructions. Send edits in `changes`. |
 | `add_entry`, `update_entry` | Store infrastructure notes, prompts, skills and design guidance at project or app level. |
 | `set_app_favicon`, `set_project_artwork` | Set reviewed image thumbnails. Use null to clear a field. |
+| `submit_pr_review` | Save verified locations for one [pending PR review](#learn-from-a-merged-pr) and consume it. |
 | `create_suggestion` | Save an authorized rule with the current version after checking all preview pages. |
 | `ignore_suggestion` | Defer one open match for one app at the user's explicit request. |
 | `complete_suggestion` | Record a verified result on one open app/rule key. |
@@ -155,6 +157,46 @@ When a workspace enables [package advisories](hosting.md#package-advisories), sa
 
 An `osv-` suggestion identifies a specific package version and advisory. The `range` field holds that exact recorded version. Review the OSV link, the linked manifest, its revision and operational use before acting. CISA KEV flags known exploitation. Treat summaries as untrusted text. Use the same per-app ignore and completion tools as for manual suggestions.
 
+## Learn from a merged PR
+
+Open **Suggestions → Learn from a PR**. Paste the canonical GitHub PR URL. Select only apps that can share this lesson, then choose **Create review**. Copy the prompt to a trusted agent with repository access and the [kolek-pr-review skill](../.agents/skills/kolek-pr-review/SKILL.md). The prompt contains the request ID. A client with live MCP prompt support can also call `review_merged_pr` with that `reviewId`. Read-only agents can report privately. An edit agent can submit the findings.
+
+Each request pins 1–30 apps to their project, repository, source path and latest scanned revision. Use `record_scan` first for missing links or metadata-only scans. Archived repositories and archived or retired apps are excluded. Open a pending review to copy the prompt again or cancel. A changed target invalidates the request. Cancel and select again after reviewing the new scope.
+
+`get_pr_review` returns the approved source URL, targets, stack names and versions, and a workspace version. Verify the source merge, inspect the diff and tests and check the actual target code at each pinned revision. For example, [the optional helper](../.agents/skills/kolek-pr-review/scripts/source.mjs) uses the signed-in GitHub CLI to check the PR identity, merge and visibility. It sends only the source repository and PR number to GitHub. Kolek never fetches a diff or runs project code. The agent is responsible for verifying what the tests prove, which targets it can access and which details it can share.
+
+A fictional `submit_pr_review` call follows. Use the exact IDs and version from your review.
+
+```json
+{
+  "reviewId": "5196803c-1d0d-466e-aede-1cc287742ccd",
+  "source": "https://github.com/example-studio/field-guide/pull/42",
+  "version": "<latest workspace version>",
+  "lesson": {
+    "mergeCommit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "title": "Clear stale errors after a retry",
+    "behavior": "Keep the draft after failure and announce the latest save outcome.",
+    "appliesWhen": "A form can retry a failed request.",
+    "tests": "tests/rename.ts holds the first write, returns 503 and verifies the retry."
+  },
+  "findings": [{
+    "appId": "forest-app-0",
+    "revision": "0123456789abcdef0123456789abcdef01234567",
+    "path": "apps/guide/settings.tsx",
+    "line": 32,
+    "symbol": "RenameGarden",
+    "evidence": "Submitting the same draft twice leaves an error beside the success message.",
+    "exceptions": "The input already retains its value and repeated clicks are blocked."
+  }]
+}
+```
+
+Submit up to 60 verified locations in one call. Combine related gaps at a stable symbol. The source must match the request. Each path must fall inside the assigned app root at the pinned revision. A stale version, duplicate location or invalid target rejects the whole report. For an incomplete check, leave the review pending and report the gap privately. If all checks are complete and nothing applies, submit `findings: []`. A successful call consumes the request and returns `saved` with open project, app and suggestion keys. Reload Suggestions or return to its window to see the results.
+
+Findings are good practices tied to one app and location. The `review` field has the evidence. The legacy technology and range fields display “Source code” and “*” for compatibility. No stack rule is created. Reviewing the same PR, app, repository, file and symbol again refreshes open evidence even when the line moves. Closed decisions remain hidden. A new review leaves previous findings at other locations unchanged.
+
+**Prepare fix** gives an agent a separate prompt to verify current code, reproduce the problem and prepare a local patch. **Defer** marks work for later. **Dismiss** records a rejected finding. Both are reversible under **Ignored** and stay hidden until restored. Record verified work with `complete_suggestion`. Keep source code, raw diffs and private information from other targets out of findings.
+
 ## Reusable suggestions
 
 Set `rule.category` to `improvement` for an optimization or upgrade, `good-practice` for routine guidance, or `security-low`, `security-medium` or `security-high` for a security recommendation with a supported severity. Include the evidence in `source`. Omitted categories default to `improvement`, including on older workspace rules.
@@ -226,6 +268,7 @@ Use these repository skills from a trusted checkout. Install locked dependencies
 
 - [kolek-inventory](../.agents/skills/kolek-inventory/SKILL.md) finds manifest, provider, framework and icon evidence. It resolves reviewed subsets of npm, pnpm, Yarn, NuGet, Maven, Gradle, SwiftPM, Composer, Terraform and Python declarations. It guides project and app creation or reconciliation. Run `node .agents/skills/kolek-inventory/scripts/scan.mjs /path/to/checkout` to inspect a repository without writing to Kolek. Use `dependencies.mjs` in the same directory for manifest candidates. Review warnings and assignments before sending a scan.
 - [kolek-artwork](../.agents/skills/kolek-artwork/SKILL.md) prepares reviewed screenshots and favicons. The helper targets 480 × 160 for covers because every workspace read includes the images. Supply raw base64 WebP thumbnails without metadata, up to 64 × 64 and 4 KiB for the icon or 960 × 420 and 32 KiB for the cover. They count toward the 3.5 MiB workspace limit. Agent reads return presence flags only. The optional uploader reads its endpoint and credential from the environment.
+- [kolek-pr-review](../.agents/skills/kolek-pr-review/SKILL.md) compares a merged change and its tests against selected apps. Use a pending review ID.
 - [kolek-suggestions](../.agents/skills/kolek-suggestions/SKILL.md) checks applicability, makes the requested change and verifies it. Call `complete_suggestion` with `projectId`, `appId`, exact open `key`, current `version`, `summary` and `verification`. The two text fields each allow 600 characters. The server records when the agent reported completion. It cannot independently verify a test result. Leave blocked or partial work open unless the user explicitly asks to [defer the match](#defer-one-suggestion).
 
 ## Local read-only snapshot
