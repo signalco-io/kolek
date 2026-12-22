@@ -10,6 +10,8 @@ import {
   catalog,
   reviewTargets,
   securityReport,
+  skillBulletin,
+  skillEcosystem,
   suggestions,
 } from "../src/lib/catalog.ts";
 import { exampleScan } from "../src/lib/example-scan.ts";
@@ -153,6 +155,7 @@ test("authenticated guides and prompts describe the current scope without readin
   ]);
   const plan = await client.getPrompt({ name: "plan_scan" });
   assert.match(JSON.stringify(plan), /read-only/);
+  assert.match(JSON.stringify(plan), /skills-lock\.json/);
   const scoped = await client.getPrompt({ name: "plan_scan", arguments: { projectId: "forest" } });
   assert.match(JSON.stringify(scoped), /forest/);
   const review = await client.getPrompt({
@@ -962,6 +965,94 @@ test("MCP scans check OSV and KEV, preserve per-app decisions and retire patched
   assert.deepEqual(await read(third.id), []);
   const patched = catalog.parse((await store.read(owner, "catalog"))?.data);
   assert.deepEqual(agentSnapshot(patched, report).projects[0].suggestions, []);
+});
+
+test("skill source suggestions follow reviewed app links, aliases and individual decisions without OSV", async (t) => {
+  const { connect, issue, store, owner } = fixture();
+  const data = structuredClone(sample);
+  const p = data.projects[0];
+  const [a, b] = p.apps;
+  await store.create({ id: "catalog", ownerId: owner, data });
+  const { client, call } = await connect(await issue("write"));
+  t.after(() => client.close());
+  const ecosystem = skillEcosystem;
+  const path = "skills-lock.json";
+  const source = "shadcn-tokens-ui.surge.sh";
+  const dep = {
+    name: source,
+    alias: "garden",
+    version: "",
+    resolution: "unknown",
+    scope: "development",
+  };
+  const manifest = {
+    path,
+    ecosystem,
+    appIds: [a.id],
+    dependencies: [
+      dep,
+      { ...dep, alias: "notes" },
+      { ...dep, name: "example/tools-kit", alias: "tools" },
+    ],
+  };
+  const request = {
+    repository: { fullName: "example/garden", defaultBranch: "main", visibility: "private" },
+    projectId: p.id,
+    scan: {
+      revision: "a".repeat(40),
+      coverage: "partial",
+      summary: "Checked project skill sources",
+    },
+  };
+  const recorded = await call("record_scan", {
+    ...request,
+    version: (await call("list_projects", {})).version,
+    manifests: [
+      manifest,
+      { ...manifest, ecosystem: "npm", path: "package.json", appIds: [b.id] },
+      {
+        ...manifest,
+        path: "tools/skills-lock.json",
+        dependencies: [{ ...dep, name: "glade2059/godot-gdscript-kit" }],
+        appIds: [],
+      },
+    ],
+  });
+  const query = { ecosystem, category: "security-high" };
+  const groups = await call("list_suggestions", query);
+  assert.equal(groups.total, 1);
+  const [rule] = groups.suggestions;
+  assert.equal(rule.source, skillBulletin);
+  assert.equal(rule.technology, source);
+  assert.equal(rule.appCount, 1);
+  const targets = await call("list_apps", { suggestionId: rule.id });
+  assert.equal(targets.total, 1);
+  assert.equal(targets.apps[0].id, a.id);
+  assert.deepEqual(
+    targets.apps[0].matched.map((m: { alias: string }) => m.alias),
+    ["garden", "notes"],
+  );
+  assert.equal(targets.apps[0].matched[0].path, path);
+  const key = targets.apps[0].key;
+  const ignored = await call("ignore_suggestion", {
+    projectId: p.id,
+    appId: a.id,
+    key,
+    version: recorded.version,
+  });
+  assert.equal((await call("list_suggestions", query)).total, 0);
+  const saved = catalog.parse((await store.read(owner, "catalog"))?.data);
+  assert(!agentSnapshot(saved).projects[0].suggestions.some((s) => s.key === key));
+  const updated = await call("record_scan", {
+    ...request,
+    version: ignored.version,
+    manifests: [{ ...manifest, dependencies: [{ ...dep, name: "glade2059/godot-gdscript-kit" }] }],
+  });
+  const changed = await call("list_suggestions", query);
+  assert.equal(changed.total, 1);
+  assert.notEqual(changed.suggestions[0].id, rule.id);
+  await call("record_scan", { ...request, version: updated.version, removedPaths: [path] });
+  assert.equal((await call("list_suggestions", query)).total, 0);
 });
 
 test("revision scans retain direct dependency evidence, associations and prior review decisions", async (t) => {

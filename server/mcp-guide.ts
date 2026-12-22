@@ -1,5 +1,5 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { id, prReview, safe } from "../src/lib/catalog.ts";
+import { id, prReview, safe, skillCheck } from "../src/lib/catalog.ts";
 import { prReviewPrompt } from "../src/lib/pr-prompts.ts";
 
 type Access = "snapshot" | "read" | "write";
@@ -80,7 +80,7 @@ export function kolekServer(scope: Access) {
       ...[
         [
           "inventory",
-          "Inspect source revisions, direct dependencies, infrastructure and application links.",
+          "Inspect source revisions, direct dependencies, installed agent skills, infrastructure and application links.",
         ],
         ["artwork", "Prepare first-party icons and approved, privacy-reviewed screenshot covers."],
         ["pr-review", "Check approved apps against a merged PR and its tests."],
@@ -112,6 +112,7 @@ export function kolekServer(scope: Access) {
             ? `Limit every lookup to projectId "${projectId}".`
             : "Review the whole inventory.",
           "Use list_repositories with compact:true and list_packages with grouped:true. Check coverage, stale manifests and unresolved versions. Read related services, knowledge and open suggestions. Follow nextOffset to the end.",
+          skillCheck,
           "Return prioritized checks by project and app, citing evidence, dates and unknowns. Keep this review read-only.",
         ].join(" "),
       ),
@@ -156,6 +157,7 @@ export function kolekServer(scope: Access) {
               ? `Confirm projectId "${projectId}" against its repository before editing.`
               : "Match the repository with list_repositories and list_projects. Resolve ambiguous identities before editing.",
             "Review the official inventory skill at kolek://guide/skills. Compare apps, links, services, stack and direct packages against the authorized source. Distinguish source evidence from hosting settings.",
+            skillCheck,
             "Write only verified, authorized differences. Preserve retained items when replacing arrays. Use record_scan for reviewed manifests, paths and gaps. Re-read after conflicts and verify every change. Leave suggestion decisions alone.",
           ].join(" "),
         ),

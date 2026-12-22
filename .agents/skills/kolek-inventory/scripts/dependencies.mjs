@@ -1,6 +1,11 @@
 import { lstatSync, readFileSync } from "node:fs";
 import { join, posix, resolve } from "node:path";
-import { dependencyInput, scanManifest, sourcePath } from "../../../../src/lib/catalog.ts";
+import {
+  dependencyInput,
+  scanManifest,
+  skillEcosystem,
+  sourcePath,
+} from "../../../../src/lib/catalog.ts";
 import { scan } from "./scan.mjs";
 
 // Extract identifiers and numeric versions only. These are candidates for review.
@@ -36,6 +41,25 @@ export function dependencies(checkout) {
   const report = scan(root);
   const warnings = new Set(report.warnings);
   const manifests = [];
+  // Each lock replaces one complete manifest. A directory without a matching
+  // record supplies a separate marker, never an inferred publisher or version.
+  const skills = Map.groupBy(report.skills, (item) => item.file);
+  for (const path of new Set([...report.skillLocks, ...skills.keys()])) {
+    if (warnings.has(path)) continue;
+    const result = scanManifest.safeParse({
+      path,
+      ecosystem: skillEcosystem,
+      dependencies: (skills.get(path) ?? []).map(({ name, source }) => ({
+        name: source,
+        alias: name,
+        scope: "development",
+        version: "",
+        resolution: "unknown",
+      })),
+    });
+    if (result.success) manifests.push(result.data);
+    else warnings.add(path);
+  }
   function read(path) {
     if (!sourcePath.safeParse(path).success) return;
     const target = join(root, path);

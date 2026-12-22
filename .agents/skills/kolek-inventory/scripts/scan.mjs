@@ -4,6 +4,7 @@ import satisfies from "semver/functions/satisfies.js";
 import valid from "semver/functions/valid.js";
 import validRange from "semver/ranges/valid.js";
 import { parseAllDocuments } from "yaml";
+import { projectSkills } from "./skills.mjs";
 
 const ignore = new Set([
   "node_modules",
@@ -43,8 +44,16 @@ const evidencePath =
 export function scan(root) {
   root = resolve(root);
   const path = (file) => relative(root, file).split(sep).join("/") || ".";
-  /** @type {{manifests: {file:string,manager?:{name:string,version:string,pinned:boolean},packages?:{name:string,group:string,version:string,source:string,constraint?:string,workspace?:boolean,alias?:string}[]}[],infrastructure:{file:string,provider:string}[],icons:string[],evidence:string[],warnings:string[]}} */
-  const report = { manifests: [], infrastructure: [], icons: [], evidence: [], warnings: [] };
+  /** @type {{manifests: {file:string,manager?:{name:string,version:string,pinned:boolean},packages?:{name:string,group:string,version:string,source:string,constraint?:string,workspace?:boolean,alias?:string}[]}[],infrastructure:{file:string,provider:string}[],icons:string[],evidence:string[],skills:{file:string,name:string,source:string,bulletinMatch?:boolean}[],skillLocks:string[],warnings:string[]}} */
+  const report = {
+    manifests: [],
+    infrastructure: [],
+    icons: [],
+    evidence: [],
+    skills: [],
+    skillLocks: [],
+    warnings: [],
+  };
   function read(file) {
     try {
       const stat = lstatSync(file);
@@ -64,9 +73,11 @@ export function scan(root) {
     }
   }
   function visit(dir, lock) {
-    const files = readdirSync(dir, { withFileTypes: true })
-      .filter((f) => !f.isSymbolicLink())
-      .sort((a, b) => a.name.localeCompare(b.name));
+    const entries = readdirSync(dir, { withFileTypes: true }).sort((a, b) =>
+      a.name.localeCompare(b.name),
+    );
+    projectSkills(dir, entries, path, read, report);
+    const files = entries.filter((f) => !f.isSymbolicLink());
     const locks = ["pnpm-lock.yaml", "package-lock.json", "yarn.lock"].filter((n) =>
       files.some((f) => f.isFile() && f.name === n),
     );
@@ -106,6 +117,10 @@ export function scan(root) {
       const name = item.name;
       const file = join(dir, name);
       if (item.isDirectory()) {
+        // The skill inventory inspects these separately. Never treat bundled
+        // scripts or sample manifests inside an installed skill as app code.
+        if (name === "skills" && [".github", "agent", "data"].includes(path(dir).split("/").at(-1)))
+          continue;
         if (name === ".config") {
           // Inspect only the dotnet tool manifest. Never walk other configuration.
           const tools = join(file, "dotnet-tools.json");

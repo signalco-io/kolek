@@ -26,6 +26,8 @@ Review the source PR, exact file and line, evidence and exceptions. Choose **Pre
 
 ### Automatic security checks
 
+The [project scanner](docs/mcp.md#installed-agent-skills) checks skill lockfiles and agent directories without running any skills. Find reviewed installs under **Technologies → Packages → Agent skills**. An app linked to a source on [JFrog’s list](https://research.jfrog.com/post/leaderboardcoup-skills-sh-campaign-windows-infostealer/) gets a high-priority suggestion with [Vercel’s recovery guidance](https://vercel.com/kb/bulletin/security-bulletin-malicious-agent-skills-listed-on-skills-sh). This comparison runs locally, even with OSV off. A match identifies a recorded source. It cannot establish execution or compromise.
+
 Open **Workspace settings → Security sources**. Exclude private registry names or scopes such as `@studio/*` before enabling **OSV**. Kolek sends eligible package names, ecosystems and exact versions to OSV after inventory updates and daily. **CISA KEV** highlights matches with known exploitation. Review the [coverage and data sent](docs/hosting.md#package-advisories) before opting in.
 
 Existing workspaces may also have a dated, one-time CVE report in **Suggestions**. Kolek matches these versions against downloaded public data inside the service. This leaves automatic checks off. Remove the report or opt into automatic checks under **Security sources**.

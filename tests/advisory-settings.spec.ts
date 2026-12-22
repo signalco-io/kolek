@@ -1,5 +1,12 @@
 import { expect, type Page, test } from "@playwright/test";
-import { type Catalog, catalog, type Finding, type SecurityReport } from "../src/lib/catalog.ts";
+import {
+  type Catalog,
+  catalog,
+  type Finding,
+  type SecurityReport,
+  skillBulletin,
+  skillEcosystem,
+} from "../src/lib/catalog.ts";
 import { exampleScan } from "../src/lib/example-scan.ts";
 import { sample } from "../src/lib/sample.ts";
 
@@ -40,6 +47,68 @@ async function mockWorkspace(page: Page, initial: Catalog, security: SecurityRep
   });
   return workspace;
 }
+
+test("the skills.sh bulletin shows affected aliases and lets the user ignore and restore the app", async ({
+  page,
+}) => {
+  const project = structuredClone(sample.projects[0]);
+  exampleScan(project);
+  const manifest = project.repositories?.[0].manifests[0];
+  if (!manifest) throw new Error("Missing sample manifest");
+  manifest.path = "skills-lock.json";
+  delete manifest.lockfile;
+  manifest.ecosystem = skillEcosystem;
+  manifest.dependencies = [
+    {
+      name: "shadcn-tokens-ui.surge.sh",
+      alias: "garden",
+      scope: "development",
+      version: "",
+      resolution: "unknown",
+    },
+  ];
+  project.repositories?.[0].manifests.push({
+    ...manifest,
+    path: "tools/skills-lock.json",
+    appIds: [],
+    dependencies: [{ ...manifest.dependencies[0], name: "glade2059/godot-gdscript-kit" }],
+  });
+  const workspace = await mockWorkspace(
+    page,
+    { version: 1, sample: false, projects: [project] },
+    { checked: 0, skipped: 0, findings: [] },
+  );
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await page.goto("/?section=Suggestions&category=security-high");
+  const group = page.locator(".rule-group").filter({ hasText: "skills.sh" });
+  await expect(group).toContainText("Security · High");
+  await expect(group).toContainText("shadcn-tokens-ui.surge.sh");
+  await expect(group).toContainText("garden · kolek-example/field-guide / skills-lock.json");
+  await expect(group.getByRole("link", { name: "Vercel security bulletin" })).toHaveAttribute(
+    "href",
+    skillBulletin,
+  );
+  await expect(page.locator('a[href*="surge.sh"]')).toHaveCount(0);
+  await button("Ignore").click();
+  await expect(group).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByText("No matching suggestions.")).toBeVisible();
+  await button("Ignored").click();
+  await button("Restore").click();
+  await expect(group).toHaveCount(0);
+  await button("Open").click();
+  await expect(group).toBeVisible();
+  expect(workspace.data.projects[0].ignored).toEqual([]);
+  expect(await page.evaluate(() => document.body.scrollWidth <= innerWidth)).toBe(true);
+  await page.goto("/?section=Technologies&tab=Packages");
+  const tools = page.locator(".tech-group").filter({ hasText: "Check project skill source" });
+  await tools.locator("summary").click();
+  await expect(tools).toContainText("tools/skills-lock.json");
+  await expect(tools.getByRole("link", { name: "Vercel security bulletin" })).toHaveAttribute(
+    "href",
+    skillBulletin,
+  );
+});
 
 test("security sources are opt-in and survive a workspace restore", async ({ page }) => {
   const security = {

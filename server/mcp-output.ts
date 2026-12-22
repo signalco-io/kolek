@@ -45,6 +45,7 @@ const fileSummary = z.strictObject({ ...file, appIds: z.array(id), packageCount:
 const useCount = { appCount: count, projectCount: count };
 const matched = z.strictObject({
   name: z.string(),
+  alias: dependencyInput.shape.alias,
   version: z.string(),
   possible: suggestion.shape.possible,
   ecosystem: name.optional(),

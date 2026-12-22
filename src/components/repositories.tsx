@@ -7,6 +7,9 @@ import {
   type Project,
   type Repository,
   sameTech,
+  skillBulletin,
+  skillEcosystem,
+  skillSourceRule,
 } from "../lib/catalog";
 import { AgentPrompt } from "./agent-prompt";
 import { stamp } from "./date";
@@ -338,6 +341,11 @@ function PackageRow({ items }: { items: ReturnType<typeof packages> }) {
   const first = items[0];
   const versions = Map.groupBy(items, (x) => x.d.version || resolutionLabels[x.d.resolution]);
   const count = new Set(items.flatMap((x) => x.m.appIds)).size;
+  // Repository-only tools have no app to receive a suggestion.
+  const projectWarning =
+    sameTech(first.m.ecosystem, skillEcosystem) &&
+    items.some(({ m }) => !m.appIds.length) &&
+    skillSourceRule(first.d.name);
   return (
     <details className="tech-group" onToggle={(e) => expand(e.currentTarget.open)}>
       <summary>
@@ -346,6 +354,7 @@ function PackageRow({ items }: { items: ReturnType<typeof packages> }) {
           <strong>{first.d.name}</strong>
           <small>
             {first.m.ecosystem} · {Array.from(versions.keys()).join(" · ")}
+            {projectWarning && " · Check project skill source"}
           </small>
         </span>
         <small>{count ? count + (count === 1 ? " app" : " apps") : "Project"}</small>
@@ -369,6 +378,14 @@ function PackageRow({ items }: { items: ReturnType<typeof packages> }) {
                     <small className="stale">Earlier revision · Review before updating</small>
                   )}
                   <ManifestSource repository={repository} m={m} />
+                  {projectWarning && !m.appIds.length && (
+                    <small>
+                      JFrog lists this source in the skills.sh campaign.{" "}
+                      <a href={skillBulletin} target="_blank" rel="noreferrer">
+                        Vercel security bulletin <ArrowUpRight />
+                      </a>
+                    </small>
+                  )}
                   <div className="targets">
                     {m.appIds.length ? (
                       p.apps

@@ -729,6 +729,7 @@ test("repository evidence review is read-only and version filters survive browse
   const prompt = dialog.getByLabel("Review before copying");
   await expect(prompt).toHaveValue(/read-only/);
   await expect(prompt).toHaveValue(/revisions.mjs/);
+  await expect(prompt).toHaveValue(/skills-lock\.json/);
   await expect(prompt).toHaveValue(/list_packages with grouped:true/);
   await expect(prompt).not.toHaveValue(/record_scan/);
   await expect(dialog.getByLabel("Saved prompt")).toHaveCount(0);

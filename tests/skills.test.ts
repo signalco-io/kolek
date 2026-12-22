@@ -6,7 +6,117 @@ import { test } from "node:test";
 import sharp from "sharp";
 import { thumbnail } from "../.agents/skills/kolek-artwork/scripts/prepare.mjs";
 import { scan } from "../.agents/skills/kolek-inventory/scripts/scan.mjs";
-import { favicon, screenshot } from "../src/lib/catalog.ts";
+import { favicon, screenshot, skillEcosystem, skillSourceRule } from "../src/lib/catalog.ts";
+import sources from "../src/lib/skill-sources.json" with { type: "json" };
+
+test("skill scans compare exact publishers, keep unknowns and never export instructions or URLs", async (t) => {
+  const { dependencies } = await import(
+    "../.agents/skills/kolek-inventory/scripts/dependencies.mjs"
+  );
+  const dir = await mkdtemp(join(tmpdir(), "kolek-skills-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const marker = async (path: string) => {
+    await mkdir(join(dir, path), { recursive: true });
+    await writeFile(join(dir, path, "SKILL.md"), "sensitive instructions");
+    await writeFile(join(dir, path, "package.json"), '{"dependencies":{"sensitive":"1"}}');
+  };
+  await marker(".agents/skills/garden");
+  await marker(".github/skills/notes");
+  await marker("apps/web/.claude/skills/garden");
+  await marker("apps/web/.codex/skills/other");
+  await marker("node_modules/demo/.cursor/skills/skipped");
+  await marker(".unrelated/skills/skipped");
+  const repo = "glade2059/godot-gdscript-kit";
+  const host = "shadcn-tokens-ui.surge.sh";
+  await writeFile(
+    join(dir, "skills-lock.json"),
+    JSON.stringify({
+      version: 2,
+      skills: {
+        garden: { source: "example/godot-gdscript-kit", sourceType: "github" },
+        tools: { source: repo.toUpperCase(), sourceType: "github" },
+        mirror: { sourceUrl: `https://github.com/${repo}.git?token=sensitive` },
+        nested: { source: `https://${host}/.well-known/skills/sensitive` },
+        spoof: { source: `https://${host}.example.org/${repo}` },
+        gitlab: { source: repo, sourceType: "gitlab" },
+        local: { sourceType: "local", source: "/sensitive" },
+        credentials: { source: "https://sensitive:pass@example.org/" },
+      },
+    }),
+  );
+  await writeFile(
+    join(dir, "apps/web/.skill-lock.json"),
+    JSON.stringify({
+      skills: { garden: { source: host, sourceType: "well-known" } },
+    }),
+  );
+  const report = scan(dir);
+  assert.deepEqual(report.warnings, []);
+  assert.equal(report.manifests.length, 0);
+  assert.equal(report.evidence.length, 4);
+  assert.deepEqual(
+    report.skills.filter((s) => s.bulletinMatch).map((s) => s.source),
+    [repo, repo, host, host],
+  );
+  assert.equal(report.skills.filter((s) => s.source === "unverified-source").length, 5);
+  assert.doesNotMatch(JSON.stringify(report), /sensitive|skipped|https:|token=/);
+  const result = dependencies(dir);
+  assert.deepEqual(result.warnings, []);
+  assert.equal(result.manifests.length, 4);
+  assert(result.manifests.every((m) => m.ecosystem === skillEcosystem && !m.appIds));
+  assert.deepEqual(result.manifests[0].dependencies[1], {
+    alias: "tools",
+    name: repo,
+    scope: "development",
+    version: "",
+    resolution: "unknown",
+  });
+  assert.doesNotMatch(JSON.stringify(result), /sensitive|skipped|https:|token=/);
+});
+
+test("unreadable skill evidence cannot replace a lock or follow a symlink", async (t) => {
+  const { dependencies } = await import(
+    "../.agents/skills/kolek-inventory/scripts/dependencies.mjs"
+  );
+  const dir = await mkdtemp(join(tmpdir(), "kolek-links-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await mkdir(join(dir, ".agents/skills/demo"), { recursive: true });
+  await writeFile(join(dir, ".private"), '{"skills":{"secret":{"source":"example/private"}}}');
+  await symlink(".private", join(dir, "skills-lock.json"));
+  await symlink(".agents", join(dir, ".claude"));
+  await symlink(join(dir, ".private"), join(dir, ".agents/skills/demo/SKILL.md"));
+  await symlink(join(dir, ".agents"), join(dir, ".agents/skills/link"));
+  await writeFile(join(dir, ".agents/.skill-lock.json"), "{");
+  await writeFile(
+    join(dir, ".skill-lock.json"),
+    '{"skills":{"bad/name":{},"demo":{"source":"shadcn-tokens-ui.surge.sh"}}}',
+  );
+  assert.equal(scan(dir).skills[0].bulletinMatch, true);
+  const result = dependencies(dir);
+  assert.deepEqual(result.manifests, []);
+  assert.deepEqual(result.warnings.sort(), [
+    ".agents/.skill-lock.json",
+    ".agents/skills/demo/SKILL.md",
+    ".agents/skills/link",
+    ".claude",
+    ".skill-lock.json",
+    "skills-lock.json",
+  ]);
+  assert(!JSON.stringify(result).includes("private"));
+});
+
+test("the skill source snapshot has one stable rule per exact source", () => {
+  const entries = Object.entries(sources);
+  assert.equal(new Set(Object.values(sources)).size, entries.length);
+  assert(entries.filter(([source]) => source.endsWith(".surge.sh")).length >= 33);
+  assert(entries.filter(([source]) => source.includes("/")).length >= 488);
+  for (const [source, id] of entries) {
+    assert.match(id, /^skill-[a-f0-9]{20}$/);
+    assert.equal(skillSourceRule(source)?.technology, source);
+  }
+  assert.equal(skillSourceRule("github/spec-kit"), undefined);
+  assert.equal(skillSourceRule("example.surge.sh"), undefined);
+});
 
 test("inventory resolves monorepo locks and omits scripts, URL versions, hidden files and symlinks", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "kolek-inventory-"));

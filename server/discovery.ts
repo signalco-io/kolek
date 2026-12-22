@@ -132,6 +132,7 @@ function matchingEvidence(p: Snapshot["projects"][number], a: Target, r: TargetR
           .flatMap((d) =>
             evidence(d.name, d.version).map((item) => ({
               ...item,
+              ...(d.alias && { alias: d.alias }),
               ecosystem: m.ecosystem,
               repository,
               path: m.path,
