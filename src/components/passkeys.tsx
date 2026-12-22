@@ -1,5 +1,5 @@
 import type { PublicKeyCredentialCreationOptionsJSON } from "@simplewebauthn/browser";
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { RequestCloud } from "../lib/session";
 
 type Passkey = { id: string; name: string; current: boolean };
@@ -14,6 +14,10 @@ export function Passkeys({ request }: { request: RequestCloud }) {
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
+  const errorId = useId();
+  const renaming = mode?.kind === "rename";
+  const pending = renaming ? "Saving passkey name…" : "Checking passkeys…";
+  const renameLabel = error ? "Try again" : "Save passkey name";
   function edit(next?: Mode) {
     setMode(next);
     setError("");
@@ -30,7 +34,9 @@ export function Passkeys({ request }: { request: RequestCloud }) {
       setError(
         err instanceof Error && err.name === "Error"
           ? err.message
-          : "Passkey verification didn’t finish. Try again.",
+          : renaming
+            ? "Could not save this name."
+            : "Passkey verification didn’t finish. Try again.",
       );
     } finally {
       setBusy(false);
@@ -200,7 +206,9 @@ export function Passkeys({ request }: { request: RequestCloud }) {
                   maxLength={48}
                   autoComplete="off"
                   placeholder="Linux laptop"
-                  defaultValue={mode.kind === "rename" ? mode.target.name : ""}
+                  defaultValue={renaming ? mode.target.name : ""}
+                  aria-describedby={renaming && error ? errorId : undefined}
+                  onChange={renaming ? () => setError("") : undefined}
                 />
               </label>
             )}
@@ -211,8 +219,8 @@ export function Passkeys({ request }: { request: RequestCloud }) {
               >
                 {mode.kind === "link"
                   ? "Approve device"
-                  : mode.kind === "rename"
-                    ? "Save passkey name"
+                  : renaming
+                    ? renameLabel
                     : mode.kind === "remove"
                       ? "Confirm removal"
                       : mode.kind === "save"
@@ -225,9 +233,15 @@ export function Passkeys({ request }: { request: RequestCloud }) {
             </div>
           </form>
         )}
-        {error && <p role="alert">{error}</p>}
-        {(status || busy) && <small role="status">{busy ? "Checking passkeys…" : status}</small>}
+        {error && (
+          <p id={errorId} role="alert">
+            {error}
+          </p>
+        )}
       </fieldset>
+      <small className="save-status" role="status">
+        {busy ? pending : status}
+      </small>
     </section>
   );
 }

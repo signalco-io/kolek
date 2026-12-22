@@ -1,5 +1,5 @@
 import { Folder, Pencil, Plus, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { editGroup, inGroup, type Project } from "../lib/catalog";
 import { Dialog } from "./dialog";
 
@@ -55,14 +55,18 @@ export function GroupEditor({
   save: (projects: Project[], selected?: string) => Promise<void>;
 }) {
   const [confirm, setConfirm] = useState(false);
-  const [error, setError] = useState("");
+  const errorId = useId();
+  const [error, setError] = useState<{ target: "name" | "members" | "save"; message: string }>();
   const [busy, setBusy] = useState(false);
+  const saveLabel = group ? "Save changes" : "Create group";
   async function submit(form: FormData) {
     if (busy) return;
     const name = String(form.get("name") ?? "").trim();
     const members = new Set(form.getAll("members").map(String));
-    if (!confirm && !name) return setError("Enter a group name.");
-    if (!confirm && !members.size) return setError("Select at least one project.");
+    if (!confirm && !name) return setError({ target: "name", message: "Enter a group name." });
+    if (!confirm && !members.size)
+      return setError({ target: "members", message: "Select at least one project." });
+    setError(undefined);
     setBusy(true);
     try {
       await save(
@@ -70,7 +74,10 @@ export function GroupEditor({
         name || undefined,
       );
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not save your group.");
+      setError({
+        target: "save",
+        message: e instanceof Error ? e.message : "Could not save your group.",
+      });
       setBusy(false);
     }
   }
@@ -80,6 +87,7 @@ export function GroupEditor({
       close={busy ? undefined : close}
     >
       <form
+        onChange={() => setError(undefined)}
         onSubmit={(event) => {
           event.preventDefault();
           void submit(new FormData(event.currentTarget));
@@ -98,10 +106,16 @@ export function GroupEditor({
                 required
                 maxLength={72}
                 defaultValue={group}
+                readOnly={busy}
+                aria-describedby={error && error.target !== "members" ? errorId : undefined}
                 placeholder="Personal"
               />
             </label>
-            <fieldset className="member-options">
+            <fieldset
+              className="member-options"
+              disabled={busy}
+              aria-describedby={error?.target === "members" ? errorId : undefined}
+            >
               <legend>Projects</legend>
               <small>Projects can belong to more than one group.</small>
               <div>
@@ -122,7 +136,14 @@ export function GroupEditor({
             </fieldset>
           </>
         )}
-        {error && <p role="alert">{error}</p>}
+        {error && (
+          <p id={errorId} role="alert">
+            {error.message}
+          </p>
+        )}
+        <small className="save-status" role="status">
+          {busy && !confirm && "Saving group…"}
+        </small>
         <div className="actions">
           {group && !confirm && (
             <button
@@ -131,7 +152,7 @@ export function GroupEditor({
               aria-label="Delete group"
               disabled={busy}
               onClick={() => {
-                setError("");
+                setError(undefined);
                 setConfirm(true);
               }}
             >
@@ -146,7 +167,7 @@ export function GroupEditor({
             className={confirm ? "button destructive" : "button primary"}
             disabled={busy}
           >
-            {confirm ? "Delete" : group ? "Save changes" : "Create group"}
+            {confirm ? "Delete" : error?.target === "save" ? "Try again" : saveLabel}
           </button>
         </div>
       </form>

@@ -691,6 +691,10 @@ fieldset {
   border-top: 1px solid var(--line);
   padding-top: 18px;
 }
+/* Keep the live region mounted without adding an empty grid row. */
+.save-status:empty {
+  position: absolute;
+}
 .danger,
 [role="alert"] {
   color: #ce4829;

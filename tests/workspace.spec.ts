@@ -140,6 +140,10 @@ test("group projects in bulk, combine filters and remove a group without losing 
   await name.fill("  Side projects  ");
   await name.press("Enter");
   await expect(page.getByRole("dialog").getByRole("alert")).toContainText("Select at least one");
+  await expect(
+    page.getByRole("group", { name: "Projects", exact: true }),
+  ).toHaveAccessibleDescription("Select at least one project.");
+  await expect(name).toHaveAccessibleDescription("");
   await checkbox("Canopy").press("Space");
   await checkbox("Beacon").check();
   await button(page, "Create group").press("Enter");
@@ -750,6 +754,91 @@ test("repository evidence review is read-only and version filters survive browse
   await page.goBack();
   await expect(evidence).toHaveValue("unknown");
   expect(await page.locator("body").evaluate((el) => el.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test("group rename locks the draft and membership while retrying a failed save", async ({
+  page,
+}) => {
+  const dialog = page.getByRole("dialog");
+  const name = dialog.getByLabel("Group name");
+  const member = dialog.getByRole("checkbox", { name: "Canopy" });
+  await button(page, "New group").click();
+  await name.fill("Orchard");
+  await member.check();
+  await button(page, "Create group").click();
+  await button(page, "Edit group").click();
+
+  const retry = Promise.withResolvers<void>();
+  const writes: string[][] = [];
+  await page.route("**/api/cloud/", async (route) => {
+    const cmd = route.request().postDataJSON();
+    if (cmd.op !== "write") return route.fallback();
+    writes.push(cmd.data.projects.find((p: { name: string }) => p.name === "Canopy").groups);
+    if (writes.length === 1)
+      return route.fulfill({ status: 503, json: { error: "Could not save this group." } });
+    await retry.promise;
+    await route.fallback();
+  });
+  await name.fill("  Summer  ");
+  await name.press("Enter");
+  await expect(dialog.getByRole("alert")).toHaveText("Could not save this group.");
+  await expect(name).toHaveValue("  Summer  ");
+  await expect(member).toBeChecked();
+  await expect(name).toHaveAccessibleDescription("Could not save this group.");
+  await expect(dialog.getByRole("status")).toBeEmpty();
+  await expect(button(page, "Try again")).toBeEnabled();
+  await name.press("Enter");
+  await expect(dialog.getByRole("status")).toHaveText("Saving group…");
+  await expect(dialog.getByRole("alert")).toHaveCount(0);
+  await expect(name).toHaveAccessibleDescription("");
+  await expect(name).not.toBeEditable();
+  await page.keyboard.type("Autumn");
+  await expect(name).toHaveValue("  Summer  ");
+  await expect(member).toBeDisabled();
+  await expect(button(page, "Save changes")).toBeDisabled();
+  await page.keyboard.press("Enter");
+  retry.resolve();
+  await expect(button(page, "Summer")).toHaveAttribute("aria-pressed", "true");
+  await expect(dialog).toHaveCount(0);
+  expect(writes).toEqual([["Summer"], ["Summer"]]);
+});
+
+test("passkey rename describes a failed save and announces the retry", async ({ page }) => {
+  const key = { id: "device", name: "Laptop", current: true };
+  const retry = Promise.withResolvers<void>();
+  const writes: string[] = [];
+  await page.route("**/api/cloud/", async (route) => {
+    const cmd = route.request().postDataJSON();
+    if (cmd.op === "passkeys") return route.fulfill({ json: { passkeys: [key] } });
+    if (cmd.op !== "rename_passkey") return route.fallback();
+    expect(cmd.id).toBe(key.id);
+    writes.push(cmd.name);
+    if (writes.length === 1)
+      return route.fulfill({ status: 503, json: { error: "Could not save this name." } });
+    await retry.promise;
+    await route.fulfill({ json: { passkeys: [{ ...key, name: cmd.name }] } });
+  });
+  await account(page).click();
+  await button(page, "Manage passkeys").click();
+  await button(page, "Rename Laptop").click();
+  const name = page.getByLabel("Passkey name");
+  const passkeys = page.locator(".passkeys");
+  await name.fill("  Desktop  ");
+  await button(page, "Save passkey name").click();
+  await expect(passkeys.getByRole("alert")).toHaveText("Could not save this name.");
+  await expect(name).toHaveValue("  Desktop  ");
+  await expect(name).toHaveAccessibleDescription("Could not save this name.");
+  await expect(passkeys.getByRole("status")).toBeEmpty();
+  await button(page, "Try again").press("Enter");
+  await expect(passkeys.getByRole("status")).toHaveText("Saving passkey name…");
+  await expect(passkeys.getByRole("alert")).toHaveCount(0);
+  await expect(name).toHaveAccessibleDescription("");
+  await expect(name).toBeDisabled();
+  await expect(button(page, "Save passkey name")).toBeDisabled();
+  retry.resolve();
+  await expect(passkeys.getByRole("status")).toHaveText("Passkey renamed.");
+  await expect(button(page, "Rename Desktop")).toBeVisible();
+  expect(writes).toEqual(["Desktop", "Desktop"]);
 });
 
 test("workspace rename announces a failed save and clears it after keyboard retry", async ({
