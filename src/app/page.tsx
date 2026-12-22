@@ -382,6 +382,8 @@ function Dashboard({
   const actions: Actions = {
     rules,
     security: remote.security,
+    reviews: data.prReviews,
+    saveReviews: (prReviews) => persist({ ...data, prReviews }),
     saveRules: (rules) => persist({ ...data, rules }),
     edit: setModal,
     update: async (p) => {

@@ -32,6 +32,7 @@ const skills = [
     "kolek-artwork",
     "Prepare first-party icons and review screenshots for private details before uploading them.",
   ],
+  ["kolek-pr-review", "Compare a merged GitHub PR and its tests with selected app revisions."],
   [
     "kolek-suggestions",
     "Check whether a suggestion applies, verify an authorized fix and record the result.",
@@ -214,6 +215,12 @@ export default function Developers() {
               <p>
                 Review the skill instructions in a trusted checkout before running local scripts.
                 Your agent reads the source files. Kolek stores the findings.
+              </p>
+              <p>
+                In Suggestions, choose Learn from a PR and select the apps to review. Give the
+                prompt to your agent or use <code>review_merged_pr</code> with the review ID. Read
+                the approved scope with <code>get_pr_review</code>. An edit agent can save verified
+                findings with <code>submit_pr_review</code>.
               </p>
               <dl className="guide-skills">
                 {skills.map(([name, text]) => (

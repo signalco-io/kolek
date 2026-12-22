@@ -1918,3 +1918,38 @@ button:disabled {
   flex: 1 1 180px;
   min-width: 0;
 }
+.pr-evidence {
+  margin-top: 6px;
+  gap: 7px;
+  font-size: 13px;
+}
+.pr-evidence small a {
+  display: inline;
+}
+.rule-group .pr-match {
+  flex-wrap: wrap;
+}
+.pr-match .grow {
+  flex-basis: 150px;
+}
+.pr-match button {
+  margin-left: 0;
+}
+@media (max-width: 600px) {
+  .rule-group .pr-match .grow {
+    flex-basis: 75%;
+  }
+}
+
+.review-roots,
+.pr-name {
+  overflow-wrap: anywhere;
+}
+.review-roots summary {
+  cursor: pointer;
+  font-size: 13px;
+}
+.review-roots p {
+  margin-top: 6px;
+  font-size: 13px;
+}

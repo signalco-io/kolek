@@ -98,6 +98,12 @@ Catalogs of at least 384 KiB are stored as gzip-compressed JSON in a base64 fiel
 
 No GitHub credentials, CI service, dependency registry mirror or queue are required for scans. An authorized client reads its own checkout and sends reviewed technical evidence over MCP. The server never executes project scripts or retrieves the URLs in a workspace.
 
+### On-demand PR reviews
+
+Pending reviews and per-app findings use the existing private catalog and version checks. The browser saves a request with the approved GitHub PR URL and selected source roots. Only a client holding the request ID can use the two review tools for that request. The server checks its scope again on submission. Agent credentials still grant their normal workspace-wide permissions. The review does not change repository access. Use separate workspaces when sharing policies differ.
+
+Open findings with source attribution, file paths and evidence are included in agent exports. Pending requests and closed decisions stay out of those exports. Backups contain the private catalog. Restoring a backup clears pending requests so an old approval cannot be reused. A workspace can hold 20 pending requests and 200 findings per project, subject to the catalog byte limits. No GitHub integration or scheduled worker is required.
+
 ## Rollback
 
 Return Vercel to a previously verified deployment without destroying the Pulumi stack. Once passkey management has been used, only deploy versions that enforce the passkey list and session revocations. Earlier releases ignore removals. Choose a version that preserves the current catalog fields and supports its storage encoding. An older build that only understands uncompressed records cannot read a compressed workspace. Verify the home page and brand guide, a disposable workspace edit and the expected unauthenticated API response. Never restore cloud data as a side effect of a code rollback.

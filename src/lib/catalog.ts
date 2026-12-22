@@ -428,6 +428,62 @@ export function evaluationRules(data: Catalog, report?: SecurityReport): Rule[] 
   return [...rules, ...automatic];
 }
 export const lifecycle = z.enum(["active", "maintenance", "experimental", "archived", "retired"]);
+
+// A request pins the exact app roots a person selected. It never follows a later
+// source reassignment, a newly added app or a change in group membership.
+export const pullRequestUrl = safe(210).refine((value) => {
+  const match = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/[1-9]\d{0,14}$/.exec(value);
+  return !!match && repositoryName.safeParse(match[1]).success && !/\s/.test(value);
+}, "Enter a GitHub pull request URL without parameters or fragments.");
+export const reviewTarget = appSource.extend({ projectId: id, appId: id, revision });
+export const prReview = z.strictObject({
+  id: z.uuid(),
+  source: pullRequestUrl,
+  targets: z
+    .array(reviewTarget)
+    .min(1)
+    .max(30)
+    .refine((rows) => new Set(rows.map((r) => r.appId)).size === rows.length),
+});
+export type PrReview = z.infer<typeof prReview>;
+export const prLesson = z.strictObject({
+  mergeCommit: revision,
+  title: name,
+  behavior: evidence,
+  appliesWhen: evidence,
+  tests: evidence,
+});
+export const prCandidate = z.strictObject({
+  appId: id,
+  revision,
+  path: manifestPath,
+  line: z.int().positive(),
+  symbol: safe(160).pipe(z.string().min(1)),
+  evidence,
+  exceptions: evidence,
+});
+const prEvidence = prLesson.extend({
+  ...prCandidate.omit({ appId: true }).shape,
+  source: pullRequestUrl,
+  repository: repositoryName,
+});
+const prFinding = z.strictObject({
+  ...dated,
+  appId: id,
+  review: prEvidence,
+  dismissed: z.literal(true).optional(),
+});
+export type PrFinding = z.infer<typeof prFinding>;
+export function sameFinding(a: PrFinding, b: PrFinding) {
+  return (
+    a.appId === b.appId &&
+    sameTech(a.review.source, b.review.source) &&
+    sameTech(a.review.repository, b.review.repository) &&
+    a.review.path === b.review.path &&
+    a.review.symbol === b.review.symbol
+  );
+}
+
 const app = z.object({
   lifecycle: lifecycle.optional(),
   ...dated,
@@ -478,12 +534,16 @@ const project = z
     entries: z.array(entry),
     ignored: z.array(suggestionKey),
     completed: z.array(completion).optional(),
+    prFindings: z.array(prFinding).max(200).optional(),
     favicon: favicon.optional(),
     screenshot: screenshot.optional(),
   })
   .refine((p) => {
     const apps = new Set(p.apps.map((a) => a.id));
     return (
+      (p.prFindings ?? []).every(
+        (f) => apps.has(f.appId) && (!f.dismissed || p.ignored.includes(`${f.appId}/${f.id}`)),
+      ) &&
       p.apps.every(
         (a) =>
           !a.source ||
@@ -513,7 +573,7 @@ const project = z
     "Unknown app",
   );
 // Bump when an older browser would strip new fields on a whole-catalog write.
-export const inventoryVersion = 7;
+export const inventoryVersion = 8;
 export const catalog = z
   .object({
     version: z.literal(1),
@@ -522,13 +582,16 @@ export const catalog = z
     securitySources: securitySources.optional(),
     projects: z.array(project),
     rules: z.array(customRule).max(200).optional(),
+    prReviews: z
+      .array(prReview)
+      .max(20)
+      .optional()
+      .refine((rows) => !rows || new Set(rows.map((r) => r.id)).size === rows.length),
   })
-  .refine(
-    ({ rules = [] }) =>
-      !rules.some(isAdvisory) &&
-      new Set([...builtIns, ...rules].map((r) => r.id)).size === builtIns.length + rules.length,
-    "Duplicate suggestion IDs",
-  )
+  .refine(({ rules = [], projects }) => {
+    const all = [...builtIns, ...rules, ...projects.flatMap((p) => p.prFindings ?? [])];
+    return !all.some(isAdvisory) && new Set(all.map((r) => r.id)).size === all.length;
+  }, "Duplicate suggestion IDs")
   .refine(({ projects }) => {
     const names = projects.flatMap((p) =>
       (p.repositories ?? []).map((r) => r.fullName.toLowerCase()),
@@ -549,6 +612,48 @@ export type App = z.infer<typeof app>;
 export type Entry = z.infer<typeof entry>;
 export type Catalog = z.infer<typeof catalog>;
 export type Tool = z.infer<typeof tool>;
+export function reviewTargets(projects: Project[]) {
+  return projects.flatMap((p) =>
+    p.apps.flatMap((a) => {
+      const source = a.source;
+      if (!source || a.lifecycle === "archived" || a.lifecycle === "retired") return [];
+      const repo = p.repositories?.find((r) => sameTech(r.fullName, source.repository));
+      if (!repo || repo.archived || repo.scans[0].coverage === "metadata") return [];
+      return [
+        {
+          project: p.name,
+          app: a.name,
+          stack: a.stack.map(({ name, version }) => ({ name, version })),
+          target: {
+            projectId: p.id,
+            appId: a.id,
+            repository: repo.fullName,
+            path: source.path,
+            revision: repo.scans[0].revision,
+          },
+        },
+      ];
+    }),
+  );
+}
+export function resolveReview(projects: Project[], request: PrReview) {
+  const apps = reviewTargets(projects);
+  const targets = [];
+  for (const target of request.targets) {
+    const row = apps.find(
+      ({ target: t }) =>
+        t.projectId === target.projectId &&
+        t.appId === target.appId &&
+        t.repository === target.repository &&
+        t.path === target.path &&
+        t.revision === target.revision,
+    );
+    if (!row) return;
+    targets.push({ ...target, project: row.project, app: row.app, stack: row.stack });
+  }
+  return { source: request.source, targets };
+}
+
 export function groupNames(projects: Project[]) {
   const names = new Map<string, string>();
   for (const p of projects) {
@@ -741,6 +846,17 @@ export function duplicateRule(rules: Rule[] | undefined, input: Proposal) {
       validRange(r.range) === validRange(input.range),
   );
 }
+type Suggestion = Proposal & {
+  id: string;
+  key: string;
+  appId: string;
+  app: string;
+  ignored: boolean;
+  possible?: true;
+  completed?: z.infer<typeof completion>;
+  review?: PrFinding["review"];
+  updatedAt?: string;
+};
 export function appSuggestions(p: Project, a: App, rules: Rule[] = []) {
   // A workspace can have hundreds of advisory rules. Index linked evidence once
   // for this app instead of walking every manifest for every advisory.
@@ -759,7 +875,7 @@ export function appSuggestions(p: Project, a: App, rules: Rule[] = []) {
     }
     return packages.get(`${ecosystem.toLowerCase()}\n${name}`) ?? [];
   };
-  return [...builtIns, ...rules].flatMap((rule) => {
+  const results: Suggestion[] = [...builtIns, ...rules].flatMap((rule) => {
     const key = `${a.id}/${rule.id}`;
     const completed = p.completed?.find((c) => c.key === key);
     const ignored = p.ignored.includes(key);
@@ -778,9 +894,45 @@ export function appSuggestions(p: Project, a: App, rules: Rule[] = []) {
       },
     ];
   });
+  // Code findings are per location. Never turn one into a workspace stack rule.
+  for (const { id, appId, review, updatedAt } of p.prFindings ?? []) {
+    if (appId !== a.id) continue;
+    const key = `${a.id}/${id}`;
+    const completed = p.completed?.find((c) => c.key === key);
+    if (!completed && (a.lifecycle === "archived" || a.lifecycle === "retired")) continue;
+    results.push({
+      key,
+      id,
+      appId,
+      app: a.name,
+      updatedAt,
+      category: "good-practice",
+      title: review.title,
+      body: review.behavior,
+      source: review.source,
+      technology: "Source code",
+      range: "*",
+      review,
+      ignored: p.ignored.includes(key),
+      ...(completed ? { completed } : {}),
+    });
+  }
+  return results;
 }
 export function suggestions(p: Project, rules: Rule[] = []) {
   return p.apps.flatMap((a) => appSuggestions(p, a, rules));
+}
+export function decideSuggestion(p: Project, s: Suggestion, dismiss = false): Project {
+  if (s.completed) return { ...p, completed: p.completed?.filter((c) => c.key !== s.key) };
+  const ignored = s.ignored ? p.ignored.filter((k) => k !== s.key) : [...p.ignored, s.key];
+  if (!s.review) return { ...p, ignored };
+  return {
+    ...p,
+    ignored,
+    prFindings: p.prFindings?.map((f) =>
+      f.id === s.id ? { ...f, dismissed: dismiss && !s.ignored ? true : undefined } : f,
+    ),
+  };
 }
 export function isOpen(s: ReturnType<typeof suggestions>[number]) {
   return !s.ignored && !s.completed;
@@ -861,6 +1013,7 @@ export function agentSnapshot(data: Catalog, security?: SecurityReport) {
 // Validate the exported format at the local tool boundary. Strip unknown fields.
 const exportedSuggestion = z.object({
   id,
+  review: prEvidence.optional(),
   category: ruleInput.shape.category,
   technology: safe(180),
   ecosystem: name.optional(),

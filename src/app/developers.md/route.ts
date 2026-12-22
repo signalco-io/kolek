@@ -27,6 +27,8 @@ Use list_repositories with compact set to true and list_packages with grouped se
 
 Use preview_suggestion to check an upgrade rule without saving. For existing rules, use list_suggestions and call list_apps with suggestionId for open targets. Respect previously ignored and completed matches.
 
+Choose Suggestions → Learn from a PR for a scoped review. Use review_merged_pr with the pending ID and get_pr_review for approved apps. An edit agent can save evidence with submit_pr_review.
+
 Writes require edit access and the latest workspace version. Re-read on conflicts. If the user explicitly asks to ignore or defer a match, call ignore_suggestion with projectId, appId, the exact open key from get_app and version. Restore it in Suggestions → Ignored. Reserve complete_suggestion for verified work. A suggestion does not authorize deployment.
 
 [Public guide](${site}developers/) · [Tool reference](${repo}/blob/main/docs/mcp.md) · [Agent skills](${site}llms.txt)

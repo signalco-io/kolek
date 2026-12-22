@@ -23,12 +23,14 @@ import {
   bySuggestionPriority,
   categories,
   context,
+  decideSuggestion,
   formatTool,
   inGroup,
   isAdvisory,
   isOpen,
   observations,
   type Project,
+  type PrReview,
   packageVersions,
   projectMatches,
   type Rule,
@@ -46,6 +48,7 @@ import type { EditorState } from "./editor";
 import { Emblem, Scenery } from "./identity";
 import { Locations, ProjectLinks } from "./locations";
 import { appUrl, projectUrl, Route, useQuery } from "./navigation";
+import { PrEvidence, PrepareFix, PrReviews } from "./pr-reviews";
 import { GroupBar } from "./project-groups";
 import { Packages, Repositories } from "./repositories";
 import { Rules } from "./rules";
@@ -62,6 +65,8 @@ import { Tags, Technology } from "./technology";
 export type Actions = {
   rules?: Rule[];
   security?: SecurityReport;
+  reviews?: PrReview[];
+  saveReviews: (reviews: PrReview[]) => Promise<void>;
   saveRules: (rules: Rule[]) => Promise<void>;
   edit: (editor: EditorState) => void;
   update: (project: Project) => void;
@@ -476,6 +481,7 @@ export function Suggestions({
           s.range,
           s.requires,
           s.source,
+          ...Object.values(s.review ?? {}),
           s.completed?.summary,
           s.completed?.verification,
         ]
@@ -491,7 +497,10 @@ export function Suggestions({
     <>
       {!appId && (
         <Head title="Suggestions">
-          <Rules projects={projects} actions={actions} />
+          <div className="inline project-actions">
+            <PrReviews projects={projects} actions={actions} />
+            <Rules projects={projects} actions={actions} />
+          </div>
         </Head>
       )}
       {actions.security && (
@@ -554,15 +563,18 @@ export function Suggestions({
                       <strong>{rule.title}</strong>
                       <SuggestionBadge category={rule.category} />
                     </div>
-                    <small>
-                      {rule.ecosystem && `${rule.ecosystem} · `}
-                      {rule.technology} {rule.range}
-                      {rule.requires && ` · ${rule.requires}`}
-                      {!appId && ` · ${group.length} ${group.length === 1 ? "app" : "apps"}`}
-                      {!appId && possible > 0 && ` · ${possible} may need an update`}
-                    </small>
+                    {!rule.review && (
+                      <small>
+                        {rule.ecosystem && `${rule.ecosystem} · `}
+                        {rule.technology} {rule.range}
+                        {rule.requires && ` · ${rule.requires}`}
+                        {!appId && ` · ${group.length} ${group.length === 1 ? "app" : "apps"}`}
+                        {!appId && possible > 0 && ` · ${possible} may need an update`}
+                      </small>
+                    )}
                     <p>{rule.body}</p>
-                    {rule.source && (
+                    {rule.review && <PrEvidence review={rule.review} />}
+                    {rule.source && !rule.review && (
                       <small>
                         {isAdvisory(rule) ? (
                           <a href={rule.source} rel="noreferrer" target="_blank">
@@ -578,24 +590,29 @@ export function Suggestions({
                 </div>
                 {group.map(({ p, s }) => {
                   const app = p.apps.find((a) => a.id === s.appId);
-                  const version = rule.ecosystem
-                    ? [
-                        ...new Set(
-                          packageVersions(p, s.appId, rule.ecosystem, rule.technology).filter((v) =>
-                            ruleVersionMatch(rule, v),
+                  const version = s.review
+                    ? undefined
+                    : rule.ecosystem
+                      ? [
+                          ...new Set(
+                            packageVersions(p, s.appId, rule.ecosystem, rule.technology).filter(
+                              (v) => ruleVersionMatch(rule, v),
+                            ),
                           ),
-                        ),
-                      ].join(", ")
-                    : app?.stack
-                        .filter(
-                          (t) =>
-                            t.name.toLowerCase() === s.technology.toLowerCase() &&
-                            (s.completed || ruleVersionMatch(rule, t.version)),
-                        )
-                        .map((t) => t.version)
-                        .join(", ");
+                        ].join(", ")
+                      : app?.stack
+                          .filter(
+                            (t) =>
+                              t.name.toLowerCase() === s.technology.toLowerCase() &&
+                              (s.completed || ruleVersionMatch(rule, t.version)),
+                          )
+                          .map((t) => t.version)
+                          .join(", ");
                   return (
-                    <div key={s.key} className="row suggestion">
+                    <div
+                      key={s.key}
+                      className={s.review ? "row suggestion pr-match" : "row suggestion"}
+                    >
                       {!appId && <Emblem cover={p.cover} favicon={app?.favicon ?? p.favicon} />}
                       <div className="grow">
                         {!appId && (
@@ -614,6 +631,13 @@ export function Suggestions({
                             affected range.
                           </p>
                         )}
+                        {s.review && ignored && (
+                          <small>
+                            {p.prFindings?.find((f) => f.id === s.id)?.dismissed
+                              ? "Dismissed"
+                              : "Deferred"}
+                          </small>
+                        )}
                         {s.completed && (
                           <>
                             <p>{s.completed.summary}</p>
@@ -621,25 +645,32 @@ export function Suggestions({
                             <small>Completed by agent · {stamp(s.completed.completedAt)}</small>
                           </>
                         )}
-                      </div>{" "}
+                      </div>
+                      {s.review && isOpen(s) && (
+                        <>
+                          <PrepareFix projectId={p.id} appId={s.appId} matchKey={s.key} />
+                          <button
+                            type="button"
+                            className="button"
+                            onClick={() => actions.update(decideSuggestion(p, s, true))}
+                          >
+                            Dismiss
+                          </button>
+                        </>
+                      )}
                       <button
                         type="button"
                         className="button"
-                        onClick={() =>
-                          actions.update({
-                            ...p,
-                            ...(s.completed
-                              ? { completed: p.completed?.filter((c) => c.key !== s.key) }
-                              : {
-                                  ignored: ignored
-                                    ? p.ignored.filter((k) => k !== s.key)
-                                    : [...p.ignored, s.key],
-                                }),
-                          })
-                        }
+                        onClick={() => actions.update(decideSuggestion(p, s))}
                       >
                         {(ignored || s.completed) && <Undo2 />}
-                        {s.completed ? "Reopen" : ignored ? "Restore" : "Ignore"}
+                        {s.completed
+                          ? "Reopen"
+                          : ignored
+                            ? "Restore"
+                            : s.review
+                              ? "Defer"
+                              : "Ignore"}
                       </button>
                     </div>
                   );
@@ -656,7 +687,8 @@ export function Suggestions({
         </Empty>
       )}
       <p className="hint">
-        Rules match each app’s recorded stack and packages. Agents only see open suggestions.
+        Rules match stack and packages. PR findings apply to individual locations. Agents only see
+        open suggestions.
       </p>
     </>
   );

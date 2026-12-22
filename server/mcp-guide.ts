@@ -1,5 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { id, safe } from "../src/lib/catalog.ts";
+import { id, prReview, safe } from "../src/lib/catalog.ts";
+import { prReviewPrompt } from "../src/lib/pr-prompts.ts";
 
 type Access = "snapshot" | "read" | "write";
 
@@ -35,7 +36,7 @@ export function kolekServer(scope: Access) {
     "Read kolek://guide/start for workflows and kolek://guide/skills for official skills.",
     safety,
   ].join(" ");
-  const server = new McpServer({ name: "kolek", version: "0.7.0" }, { instructions });
+  const server = new McpServer({ name: "kolek", version: "0.8.0" }, { instructions });
 
   function guide(name: string, title: string, description: string, text: string) {
     const uri = `kolek://guide/${name}`;
@@ -56,6 +57,8 @@ export function kolekServer(scope: Access) {
       "3. Use list_repositories with stale:true or sourceCheckedBefore to find old evidence. Use list_packages with grouped:true, then omit grouped for exact files, scopes and revisions. A source scan cannot establish the deployed runtime.",
       "4. Use list_suggestions and pass suggestionId to list_apps for open targets. Filter by category (improvement, good-practice, security-low, security-medium or security-high). Respect existing decisions.",
       "Security matches marked possible=true may need an update. Check the exact deployed or installed version before deciding whether the advisory applies.",
+      scope !== "snapshot" &&
+        "Use review_merged_pr with a pending review ID from Suggestions → Learn from a PR. Use only the apps returned by get_pr_review.",
       scope !== "snapshot" &&
         "Use preview_suggestion for a proposed rule. Set technology and a semver range. Set requires for another stack item on the same app, or ecosystem to match a registry package by exact name.",
       scope === "write" &&
@@ -80,6 +83,7 @@ export function kolekServer(scope: Access) {
           "Inspect source revisions, direct dependencies, infrastructure and application links.",
         ],
         ["artwork", "Prepare first-party icons and approved, privacy-reviewed screenshot covers."],
+        ["pr-review", "Check approved apps against a merged PR and its tests."],
         ["suggestions", "Review applicability, verify authorized changes and report completion."],
       ].map(
         ([slug, purpose]) =>
@@ -124,6 +128,19 @@ export function kolekServer(scope: Access) {
         `Use list_suggestions and list_apps with suggestionId "${suggestionId}". Follow all pages. For each open target use get_app, list_packages and project notes to check version evidence, scope and freshness. Report applicability and verification steps. Leave all data and decisions unchanged.`,
       ),
   );
+  if (scope !== "snapshot")
+    server.registerPrompt(
+      "review_merged_pr",
+      {
+        title: "Learn from a merged PR",
+        description:
+          "Check only the apps approved in a pending review against a merged PR and its tests.",
+        argsSchema: {
+          reviewId: prReview.shape.id.describe("Review ID from Suggestions → Learn from a PR."),
+        },
+      },
+      ({ reviewId }) => prompt(prReviewPrompt(reviewId, scope === "write")),
+    );
   if (scope === "write")
     server.registerPrompt(
       "update_inventory",

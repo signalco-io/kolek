@@ -5,7 +5,14 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { authenticate, manage } from "../server/agents.ts";
 import { mcp } from "../server/mcp.ts";
 import { digest, random } from "../server/store.ts";
-import { agentSnapshot, catalog, securityReport, suggestions } from "../src/lib/catalog.ts";
+import {
+  agentSnapshot,
+  catalog,
+  reviewTargets,
+  securityReport,
+  suggestions,
+} from "../src/lib/catalog.ts";
+import { exampleScan } from "../src/lib/example-scan.ts";
 import { sample } from "../src/lib/sample.ts";
 import { memory } from "./memory.ts";
 
@@ -27,7 +34,7 @@ function fixture() {
     // Let the SDK validate each successful call against the advertised JSON schema.
     const { tools } = await client.listTools();
     assert(tools.every((tool) => tool.outputSchema?.required?.includes("version")));
-    assert.equal(tools.filter((tool) => tool.annotations?.readOnlyHint).length, 11);
+    assert.equal(tools.filter((tool) => tool.annotations?.readOnlyHint).length, 12);
     const call = async (name: string, args: Record<string, unknown>, error = false) => {
       const result = await client.callTool({ name, arguments: args });
       assert.equal(Boolean(result.isError), error, name);
@@ -48,6 +55,7 @@ test("HTTP discovery, revocation, expiry and isolation", async (t) => {
   t.after(() => client.close());
   assert.deepEqual((await client.listTools()).tools.map((t) => t.name).sort(), [
     "get_app",
+    "get_pr_review",
     "get_project",
     "list_apps",
     "list_knowledge",
@@ -140,6 +148,7 @@ test("authenticated guides and prompts describe the current scope without readin
     );
   assert.deepEqual((await client.listPrompts()).prompts.map((p) => p.name).sort(), [
     "plan_scan",
+    "review_merged_pr",
     "review_suggestion",
   ]);
   const plan = await client.getPrompt({ name: "plan_scan" });
@@ -186,7 +195,7 @@ test("versioned edits through the SDK preserve ignored decisions and reject inva
   const token = await issue("write");
   const { client, call } = await connect(token);
   t.after(() => client.close());
-  assert.equal((await client.listTools()).tools.length, 26);
+  assert.equal((await client.listTools()).tools.length, 28);
   const get = () => call("get_project", { projectId: p.id });
   const initial = await get();
   assert.equal(
@@ -1263,4 +1272,134 @@ test("compact scan plans and grouped package reads keep resolution gaps and vers
     (await call("list_packages", { ...query, scope: "peer" })).packages[0].unresolvedCount,
     1,
   );
+});
+
+test("PR reviews pin approved apps, preserve decisions and never become stack rules", async (t) => {
+  const { connect, owner, issue, store } = fixture();
+  const data = structuredClone(sample);
+  const [first, second] = data.projects;
+  exampleScan(first);
+  exampleScan(second);
+  second.services = [];
+  const repo = second.repositories?.[0];
+  assert(repo);
+  repo.fullName = "kolek-example/second";
+  second.apps[0].source = { repository: repo.fullName, path: "." };
+  const [a, b] = reviewTargets(data.projects).map((r) => r.target);
+  const source = "https://github.com/example-studio/field-guide/pull/42";
+  const [reviewId, again, closed, empty, stale] = Array.from({ length: 5 }, () =>
+    crypto.randomUUID(),
+  );
+  data.prReviews = [reviewId, again, closed, empty, stale].map((id) => ({
+    id,
+    source,
+    targets: id === empty ? [a] : [a, b],
+  }));
+  await store.create({ ownerId: owner, id: "catalog", data });
+  const reader = await connect(await issue("read"));
+  const { client, call } = await connect(await issue("write"));
+  t.after(() => reader.client.close());
+  t.after(() => client.close());
+  const get = () => reader.call("get_pr_review", { reviewId });
+  const { version, targets } = await get();
+  assert.equal(targets.length, 2);
+  assert(!JSON.stringify(targets).includes("Preview access"));
+  assert.equal((await call("get_pr_review", { reviewId: empty })).targets.length, 1);
+  assert.doesNotMatch(JSON.stringify(agentSnapshot(data)), new RegExp(reviewId));
+  const prompt = { name: "review_merged_pr", arguments: { reviewId } };
+  assert.doesNotMatch(JSON.stringify(await reader.client.getPrompt(prompt)), /submit_pr_review/);
+  assert.match(JSON.stringify(await client.getPrompt(prompt)), /submit_pr_review/);
+  await assert.rejects(client.getPrompt({ ...prompt, arguments: { reviewId: "invalid" } }));
+  const lesson = {
+    mergeCommit: "a".repeat(40),
+    title: "Make retry accessible",
+    behavior: "Retain input after failure.",
+    appliesWhen: "A form saves over the network.",
+    tests: "tests/retry.ts checks the failed request.",
+  };
+  const item = {
+    appId: a.appId,
+    revision: a.revision,
+    path: "apps/guide/form.tsx",
+    line: 2,
+    symbol: "NameForm",
+    evidence: "Retry discarded the draft.",
+    exceptions: "An in-flight save is already guarded.",
+  };
+  const other = { ...item, appId: b.appId, path: "src/modal.tsx" };
+  const report = { reviewId, source, version, lesson, findings: [item, other] };
+  const submit = (args: Record<string, unknown>, error = false) =>
+    call("submit_pr_review", { ...report, ...args }, error);
+  await reader.call("submit_pr_review", report, true);
+  for (const invalid of [
+    { source: `${source}1` },
+    { source: `${source}?a=b` },
+    { version: "stale" },
+    { reviewId: empty },
+    { lesson: { ...lesson, mergeCommit: "branch" } },
+    { lesson: { ...lesson, tests: " " } },
+    ...[
+      { appId: first.apps[1].id },
+      { revision: "e".repeat(40) },
+      { path: "apps/guide2/form.tsx" },
+      { path: "apps/guide/../secrets" },
+      { path: "apps/guide/.env" },
+      { line: 0 },
+      { evidence: "token=dummy" },
+      { code: "raw" },
+      { line: 300 },
+    ].map((change) => ({ findings: [item, { ...item, ...change }] })),
+  ])
+    await submit(invalid, true);
+  assert.equal((await get()).version, version);
+  const result = await submit({});
+  assert.equal(result.saved.length, 2);
+  const [one, two] = result.saved;
+  await call("get_pr_review", { reviewId }, true);
+  await submit({ version: result.version }, true);
+  const list = await call("list_suggestions", { projectId: first.id });
+  const finding = list.suggestions.find((s: { review?: unknown }) => s.review);
+  assert.equal(finding.review.symbol, item.symbol);
+  assert.equal(finding.review.mergeCommit, lesson.mergeCommit);
+  assert.equal((await call("list_apps", { suggestionId: finding.id })).apps[0].key, one.key);
+  assert.equal(
+    (await call("list_suggestions", { suggestionId: finding.id, projectId: second.id })).total,
+    0,
+  );
+  assert(!JSON.stringify(await call("get_project", { projectId: first.id })).includes(other.path));
+  assert.equal(
+    (await call("get_project", { projectId: second.id })).project.suggestions.filter(
+      (s: { review?: unknown }) => s.review,
+    ).length,
+    1,
+  );
+  const refresh = await submit({
+    reviewId: again,
+    version: result.version,
+    findings: [{ ...item, line: 3 }, other],
+  });
+  assert.deepEqual(refresh.saved, result.saved);
+  const ignored = await call("ignore_suggestion", { ...one, version: refresh.version });
+  const done = await call("complete_suggestion", {
+    ...two,
+    version: ignored.version,
+    summary: "Updated form",
+    verification: "Retry test passed.",
+  });
+  const hidden = await submit({ reviewId: closed, version: done.version });
+  assert.deepEqual(hidden.saved, []);
+  const checked = await submit({ reviewId: empty, version: hidden.version, findings: [] });
+  assert.deepEqual(checked.saved, []);
+  assert.equal((await call("list_apps", { suggestionId: finding.id })).total, 0);
+  assert(!JSON.stringify(await call("list_suggestions", {})).includes(item.symbol));
+  const saved = await store.read(owner, "catalog");
+  assert(saved);
+  const final = catalog.parse(saved.data);
+  assert.equal(final.rules, undefined);
+  assert.equal(final.projects[0].prFindings?.[0].review.line, 3);
+  assert(!JSON.stringify(agentSnapshot(final)).includes(item.symbol));
+  final.projects[0].apps[0].lifecycle = "archived";
+  const modified = await store.replace({ ...saved, data: final }, saved._etag);
+  assert.match(await call("get_pr_review", { reviewId: stale }, true), /409/);
+  assert.match(await submit({ reviewId: stale, version: modified._etag }, true), /409/);
 });
