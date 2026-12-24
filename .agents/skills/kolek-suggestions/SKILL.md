@@ -18,6 +18,10 @@ Without an explicit deferral request, leave the suggestion open if it is inappli
 
 When the requested scope is complete and verified, re-read the app. Ensure the key is still open, the app still matches and the evidence is current. Use the write-scoped `complete_suggestion` tool with the exact projectId, appId, key and latest version. Supply a short factual summary and verification including which checks passed and where. Omit secrets, raw logs and sensitive paths. On a conflict, reassess instead of replaying the write. Read back the app to confirm the key left open suggestions. A person can review the evidence and reopen it in Suggestions → Completed.
 
+## Review installed skills
+
+Use `list_packages` with `ecosystem: "Agent skills"` for aliases, source identifiers, paths, revisions and app links. Check [project skill evidence](../../../docs/mcp.md#installed-agent-skills) against the current installation record. Never invoke a suspect skill. An exact source listed by JFrog already has a built-in high-priority rule. Respect its decisions. A missing source needs provenance review, and a name alone cannot establish exposure. Follow the [Vercel bulletin](https://vercel.com/kb/bulletin/security-bulletin-malicious-agent-skills-listed-on-skills-sh) for device-specific recovery. Never remove files or change credentials as part of a scan.
+
 ## Propose a rule
 
 Set the same `category` on preview and creation. Use `improvement` for upgrades or optimizations and `good-practice` for routine guidance. For security recommendations choose `security-low`, `security-medium` or `security-high` based on the verified evidence and cite it in `source`. Use the `category` filter on `list_suggestions` to review one category.

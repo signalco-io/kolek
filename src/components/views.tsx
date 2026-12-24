@@ -28,6 +28,7 @@ import {
   inGroup,
   isAdvisory,
   isOpen,
+  manifestsFor,
   observations,
   type Project,
   type PrReview,
@@ -36,6 +37,9 @@ import {
   type Rule,
   ruleVersionMatch,
   type SecurityReport,
+  sameTech,
+  skillBulletin,
+  skillEcosystem,
   suggestionCategory,
   suggestionCounts,
   suggestions,
@@ -478,6 +482,7 @@ export function Suggestions({
           s.body,
           s.technology,
           s.ecosystem,
+          ...skillEvidence(p, s),
           s.range,
           s.requires,
           s.source,
@@ -566,7 +571,10 @@ export function Suggestions({
                     {!rule.review && (
                       <small>
                         {rule.ecosystem && `${rule.ecosystem} · `}
-                        {rule.technology} {rule.range}
+                        {rule.technology}{" "}
+                        {rule.range !== "*" || !sameTech(rule.ecosystem ?? "", skillEcosystem)
+                          ? rule.range
+                          : ""}
                         {rule.requires && ` · ${rule.requires}`}
                         {!appId && ` · ${group.length} ${group.length === 1 ? "app" : "apps"}`}
                         {!appId && possible > 0 && ` · ${possible} may need an update`}
@@ -576,7 +584,11 @@ export function Suggestions({
                     {rule.review && <PrEvidence review={rule.review} />}
                     {rule.source && !rule.review && (
                       <small>
-                        {isAdvisory(rule) ? (
+                        {rule.source === skillBulletin ? (
+                          <a href={skillBulletin} rel="noreferrer" target="_blank">
+                            Vercel security bulletin <ArrowUpRight aria-hidden="true" size={14} />
+                          </a>
+                        ) : isAdvisory(rule) ? (
                           <a href={rule.source} rel="noreferrer" target="_blank">
                             OSV · {rule.source.split("/").at(-1)}{" "}
                             <ArrowUpRight aria-hidden="true" size={14} />
@@ -625,6 +637,9 @@ export function Suggestions({
                             {s.technology} {version}
                           </small>
                         )}
+                        {skillEvidence(p, s).map((text) => (
+                          <small key={text}>{text}</small>
+                        ))}
                         {s.possible && (
                           <p>
                             <strong>May need an update.</strong> Check the exact version against the
@@ -692,6 +707,17 @@ export function Suggestions({
       </p>
     </>
   );
+}
+
+function skillEvidence(p: Project, s: ReturnType<typeof suggestions>[number]) {
+  if (!s.ecosystem || !sameTech(s.ecosystem, skillEcosystem)) return [];
+  return manifestsFor(p, s.appId).flatMap(({ repository, manifest }) => {
+    if (!sameTech(manifest.ecosystem, skillEcosystem)) return [];
+    const names = manifest.dependencies
+      .filter((d) => d.name === s.technology && ruleVersionMatch(s, d.version))
+      .map((d) => d.alias ?? d.name);
+    return names.length ? [`${names.join(", ")} · ${repository} / ${manifest.path}`] : [];
+  });
 }
 
 function AppRow({
